@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import signal
+import time
 from datetime import datetime, timezone
 
 import aiohttp
@@ -30,6 +31,46 @@ USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
 )
+GW_URL = os.environ.get("DEEZER_GW_URL", "https://www.deezer.com/ajax/gw-light.php")
+
+
+def hash_arl(value: str) -> str:
+    """Nicht umkehrbarer Fingerabdruck. Der ARL selbst wird nirgends abgelegt."""
+    return hashlib.sha256(str(value).encode()).hexdigest()[:12]
+
+
+async def probe_arl(arl: str, timeout: float = 15.0) -> dict:
+    """Beliebigen ARL per HTTP gegen Deezer prüfen - ohne Browser, ohne Profil.
+
+    Deezer antwortet auf deezer_userAutolog mit kaputtem Token:
+      {"error": {"USER_AUTH_ERROR": "arl_expired"}, "results": []}
+    Bei gültigem Token kommt results.user_id. Der ARL wird nur als Cookie gesendet,
+    nie geloggt und nie zurückgegeben."""
+    url = (f"{GW_URL}?method=deezer_userAutolog&input=3&api_version=1.0"
+           f"&api_token=&cid={int(time.time() * 1000)}")
+    headers = {"User-Agent": USER_AGENT, "Cookie": f"arl={arl}", "Referer": HOME_URL,
+               "content-type": "application/json"}
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as http:
+            async with http.post(url, data=b"{}", headers=headers) as resp:
+                status = resp.status
+                try:
+                    data = await resp.json(content_type=None)
+                except (ValueError, aiohttp.ContentTypeError):
+                    data = {}
+    except (aiohttp.ClientError, OSError) as exc:
+        return {"arl_valid": False, "arl_code": f"probe_error: {type(exc).__name__}", "http_status": None}
+    if not isinstance(data, dict):
+        data = {}
+    error = data.get("error")
+    code = None
+    if isinstance(error, dict) and error:
+        code = error.get("USER_AUTH_ERROR") or next(iter(error.values()), None)
+    elif isinstance(error, str) and error:
+        code = error
+    results = data.get("results")
+    user_id = results.get("user_id") if isinstance(results, dict) else None
+    return {"arl_valid": bool(user_id), "arl_code": code, "http_status": status}
 
 # Deezers eigener Autolog-Endpunkt antwortet bei kaputtem Token mit USER_AUTH_ERROR
 # "arl_expired" - genau das Signal, das uns eine echten Vorwarnung ermöglicht.
@@ -169,7 +210,7 @@ class Session:
         return {
             "arl_present": True,
             "arl_value": value,
-            "arl_hash": hashlib.sha256(value.encode()).hexdigest()[:12],
+            "arl_hash": hash_arl(value),
             "expires_iso": iso,
             "days_left": days,
         }

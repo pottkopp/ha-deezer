@@ -106,6 +106,27 @@ Build des Add-on-Images auf deiner HAOS-Instanz, Akamai-Verhalten von deiner Woh
 (im Testlabor trat die 428-Challenge auf, wurde aber vom Browser selbst gelöst),
 Langzeitleben von `refresh-token-Deezer` (löst die Frage, ab wann wieder ein Passwort nötig ist).
 
+## ARL aus MA lesen und prüfen
+
+Der Knopf **„ARL aus MA prüfen"** holt den bei Music Assistant hinterlegten ARL
+(`config/providers/get_value`, Schlüssel `arl_token`), prüft ihn **ohne Browser**
+gegen Deezer (`deezer_userAutolog`, bei kaputtem Token `arl_expired`) und vergleicht
+ihn mit dem ARL des Browserprofils. Endpunkt: `POST /api/ma_arl_check`.
+
+Gespeichert wird ausschließlich der Fingerabdruck (SHA-256, gekürzt) samt Gültigkeit,
+Fehlercode, Instanz und Zeitstempel — der ARL-Wert selbst landet in keiner Datei,
+nicht in `state.json`, nicht in `secrets.json` und nicht in einer API-Antwort.
+Daraus entstehen zwei zusätzliche Sensoren:
+
+| Sensor | Bedeutung |
+| --- | --- |
+| `binary_sensor.deezer_arl_helper_arl_in_ma_von_deezer_abgelehnt` | Deezer nimmt den in MA gespeicherten ARL nicht mehr an — die Quelle spielt stumm, ohne dass HA es bisher wüsste |
+| `binary_sensor.deezer_arl_helper_ma_hat_einen_anderen_arl_als_das_profil` | Profil und MA haben unterschiedliche ARLs, eine Übernahme steht aus |
+
+Beachte den Umfang des MA-Tokens: `config/providers/get_value` braucht
+`CONFIG_PROVIDERS_READ`, das Schreiben in `push_arl` braucht `CONFIG_PROVIDERS_OWN`.
+Fehlt beides, meldet der Helper 403 mit Klartext.
+
 ## Sicherheit
 
 * `/data/profile` (135 MB) enthält den **live Abo-Login** (ARL + refresh-token) -> das Add-on

@@ -16,7 +16,7 @@ from aiohttp import web
 import bootstrap
 import masset
 import store
-from deezer import Session
+from deezer import Session, hash_arl, probe_arl
 
 LOG = logging.getLogger("helper")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -136,6 +136,49 @@ async def ma_test() -> dict:
     except Exception as exc:  # noqa: BLE001
         LOG.exception("MA-Test fehlgeschlagen")
         store.write_state(ma_status="error", ma_test_ok=False, last_error=f"ma_test: {exc}")
+        return {"ok": False, "ma_url": url, "reason": str(exc)}
+
+
+async def ma_arl_check() -> dict:
+    """ARL aus MA abrufen, bei Deezer prüfen und mit dem Profil-ARL vergleichen."""
+    opts = options()
+    token = store.read_secrets().get("ma_token")
+    url = str(opts.get("ma_url") or DEFAULT_MA_URL)
+    if not token:
+        return {"ok": False, "reason": "ma_token fehlt (UI ausfüllen)", "ma_url": url}
+    try:
+        async with masset.MAClient(url, token) as ma:
+            matches = await ma.find_deezer_instances(opts.get("deezer_instance") or None)
+            if not matches:
+                return {"ok": False, "ma_url": url, "reason": "keine Deezer-Instanz in MA gefunden"}
+            if len(matches) > 1:
+                return {"ok": False, "ma_url": url,
+                        "reason": f"{len(matches)} Deezer-Instanzen, deezer_instance setzen",
+                        "instances": [m.get("id") or m.get("instance_id") for m in matches]}
+            instance_id = matches[0].get("id") or matches[0].get("instance_id")
+            value = await ma.get_arl_value(instance_id)
+            if not value:
+                store.write_state(ma_arl_present=False, ma_arl_hash=None, ma_arl_valid=None,
+                                  ma_arl_code=None, ma_arl_checked_at=store._now(),
+                                  ma_arl_instance=instance_id, ma_arl_matches_profile=False)
+                return {"ok": False, "instance_id": instance_id,
+                        "reason": "MA hat keinen ARL hinterlegt (Feld arl_token ist leer)"}
+            ma_hash = hash_arl(value)
+            probe = await probe_arl(value)
+            profil_hash = store.read_state().get("arl_hash")
+            same = bool(profil_hash) and profil_hash == ma_hash
+            store.write_state(
+                ma_arl_present=True, ma_arl_hash=ma_hash, ma_arl_valid=probe["arl_valid"],
+                ma_arl_code=probe.get("arl_code"), ma_arl_checked_at=store._now(),
+                ma_arl_instance=instance_id, ma_arl_matches_profile=same,
+            )
+            return {"ok": True, "instance_id": instance_id, "ma_arl_hash": ma_hash,
+                    "arl_hash_profil": profil_hash, "identisch_mit_profil": same,
+                    "gueltig_bei_deezer": probe["arl_valid"], "code": probe.get("arl_code"),
+                    "http_status": probe.get("http_status")}
+    except Exception as exc:  # noqa: BLE001
+        LOG.exception("ARL-Abruf aus MA fehlgeschlagen")
+        store.write_state(last_error=f"ma_arl_check: {exc}")
         return {"ok": False, "ma_url": url, "reason": str(exc)}
 
 
@@ -281,6 +324,12 @@ async def api_ma_test(request: web.Request):
     return web.json_response(await ma_test())
 
 
+async def api_ma_arl_check(request: web.Request):
+    if not _authorized(request):
+        return web.json_response({"error": "unauthorized"}, status=401)
+    return web.json_response(await ma_arl_check())
+
+
 async def api_restart_ack(request: web.Request):
     """Die Integration meldet ihre geladene Version. Nur wenn sie zur Version im Image
     passt, war der Neustart wirklich - sonst wuerde ein wartendes Flag zu frueh loeschen."""
@@ -325,6 +374,7 @@ th,td{{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #ddd}}.ok{{co
 </form>
 <form method=post onsubmit="return send(event,'api/ma_token')"><label>MA-Token <input name=ma_token></label><button>Speichern</button></form>
 <form method=post onsubmit="return send(event,'api/ma_test')"><button>MA-Verbindung prüfen</button></form>
+<form method=post onsubmit="return send(event,'api/ma_arl_check')"><button>ARL aus MA prüfen</button></form>
 <form onsubmit="return refresh(event)"><button>Status neu laden</button></form>
 <h2>Ergebnis</h2><pre id=out>Noch keine Aktion ausgeführt.</pre>
 <h2>Rohdaten</h2><table>{rows}</table>
@@ -381,6 +431,7 @@ async def main():
     app.router.add_post("/api/ma_token", api_ma_token)
     app.router.add_post("/api/restart_ack", api_restart_ack)
     app.router.add_post("/api/ma_test", api_ma_test)
+    app.router.add_post("/api/ma_arl_check", api_ma_arl_check)
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", PORT)

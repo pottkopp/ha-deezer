@@ -41,6 +41,12 @@
       },
       "restart_pending": {
         "name": "HA-Neustart nötig"
+      },
+      "ma_arl_invalid": {
+        "name": "ARL stored in MA rejected by Deezer"
+      },
+      "ma_arl_stale": {
+        "name": "MA holds a different ARL than the profile"
       }
     },
     "sensor": {

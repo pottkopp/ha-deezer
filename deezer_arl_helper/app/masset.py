@@ -243,6 +243,14 @@ class MAClient:
             matches = [p for p in matches if p.get("id") == wanted or p.get("instance_id") == wanted]
         return matches
 
+    async def get_arl_value(self, instance_id: str, key: str = "arl_token") -> str | None:
+        """Den in MA hinterlegten ARL abrufen. Bewusst ohne Logausgabe des Werts."""
+        result = await self.command("config/providers/get_value",
+                                    {"instance_id": instance_id, "key": key})
+        if isinstance(result, dict):
+            result = result.get("result")
+        return result if isinstance(result, str) and result else None
+
     async def push_arl(self, instance_id: str, arl: str) -> dict:
         await self.command(
             "config/providers/save",
