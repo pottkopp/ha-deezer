@@ -109,6 +109,30 @@ async def push_to_ma(arl: str, arl_hash: str) -> dict:
         return {"ok": False, "reason": str(exc)}
 
 
+async def ma_test() -> dict:
+    """Verbindung zu Music Assistant durchspielen, ohne etwas zu aendern."""
+    opts = options()
+    token = store.read_secrets().get("ma_token")
+    url = str(opts.get("ma_url"))
+    if not token:
+        return {"ok": False, "reason": "ma_token fehlt (UI ausfüllen)", "ma_url": url}
+    try:
+        async with masset.MAClient(url, token) as ma:
+            matches = await ma.find_deezer_instances(opts.get("deezer_instance") or None)
+            found = [{"instance_id": m.get("id") or m.get("instance_id"),
+                      "status": m.get("status"), "last_error": m.get("last_error")} for m in matches]
+            store.write_state(ma_test_at=store._now(), last_error=None)
+            if not matches:
+                return {"ok": False, "ma_url": url, "transport": ma.mode,
+                        "reason": "MA erreichbar, aber keine Deezer-Instanz gefunden",
+                        "provider": [m.get("domain") for m in await ma.providers()][:20]}
+            return {"ok": True, "ma_url": url, "transport": ma.mode, "instances": found}
+    except Exception as exc:  # noqa: BLE001
+        LOG.exception("MA-Test fehlgeschlagen")
+        store.write_state(ma_status="error", last_error=f"ma_test: {exc}")
+        return {"ok": False, "ma_url": url, "reason": str(exc)}
+
+
 async def renew(email: str | None = None, password: str | None = None, persist: bool = False) -> dict:
     """Login (nur nötig, wenn das Profil raus ist) und anschl. Push nach MA."""
     secrets_store = store.read_secrets()
@@ -233,6 +257,12 @@ async def api_ma_token(request: web.Request):
     return web.json_response({"ok": True})
 
 
+async def api_ma_test(request: web.Request):
+    if not _authorized(request):
+        return web.json_response({"error": "unauthorized"}, status=401)
+    return web.json_response(await ma_test())
+
+
 async def api_restart_ack(request: web.Request):
     """Die Integration meldet ihre geladene Version. Nur wenn sie zur Version im Image
     passt, war der Neustart wirklich - sonst wuerde ein wartendes Flag zu frueh loeschen."""
@@ -273,6 +303,7 @@ th,td{{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #ddd}}.ok{{co
 </form>
 <form method=post onsubmit="return send(event,'/api/check')"><button>Jetzt prüfen</button></form>
 <form method=post onsubmit="return send(event,'/api/ma_token')"><label>MA-Token <input name=ma_token></label><button>Speichern</button></form>
+<form method=post onsubmit="return send(event,'/api/ma_test')"><button>MA-Verbindung prüfen</button></form>
 <h2>Rohdaten</h2><table>{rows}</table>
 <script>
 async function send(e,url){{e.preventDefault();const f=new FormData(e.target);
@@ -298,6 +329,7 @@ async def main():
     app.router.add_post("/api/renew", api_renew)
     app.router.add_post("/api/ma_token", api_ma_token)
     app.router.add_post("/api/restart_ack", api_restart_ack)
+    app.router.add_post("/api/ma_test", api_ma_test)
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", PORT)

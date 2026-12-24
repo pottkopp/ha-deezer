@@ -1,19 +1,25 @@
-"""Minimaler Music-Assistant-WebSocket-Client (eigener, abhängigkeitsfreier Kern).
+"""Music-Assistant-Anbindung (HTTP zuerst, WebSocket als Fallback).
 
-Protokoll wie in der MA-Doku:
-  ws://<host>:8095/api/ws?authorization=bearer <token>
-  {"message_type":"command","command":"config/providers/get","args":{},"message_id":1}
-Verifiziert auf Serverseite (dev-Stand, verifiziert):
-  config/providers/save  -> args: provider_domain, values, instance_id
+Aktuelle MA-API (Quelle: music_assistant/controllers/webserver/controller.py):
+  POST <base>/api
+  Header:  Authorization: Bearer <token>
+  Body:    {"command": "...", "args": {...}, "message_id": "..."}
+  Antwort: das Ergebnis direkt als JSON; Fehler mit HTTP-Status (401/403/404/503).
+
+Aeltere MA-Stände kennen nur den WebSocket. Dort heißt der Pfad inzwischen '/ws' und
+der Client muss zuerst {"type": "auth", "token": ...} senden; die noch ältere Form
+'/api/ws?authorization=bearer <token>' bleibt als letzte Variante erhalten.
+
+Verifizierte Kommandos (config/providers/* in controllers/config/providers.py):
+  config/providers/get   -> alle Provider-Configs inkl. status und last_error
+  config/providers/save  -> args: provider_domain, values, instance_id   (Scope: Provider-Konfiguration)
   config/providers/reload-> args: instance_id
-  config/providers/get   -> Liste aller Provider-Configs inkl. status
-Wichtig: save mit Teil-Update lässt andere Werte (z.B. family_profile) erhalten, und
-_update_provider_config lädt die Quelle nach dem Speichern automatisch neu.
+ARL-Feld des Deezer-Provders: "arl_token" (providers/deezer/provider.py: CONF_ARL_TOKEN).
 """
 import asyncio
 import json
 import logging
-from urllib.parse import urlencode
+import uuid
 
 import aiohttp
 
@@ -21,7 +27,11 @@ LOG = logging.getLogger("ma")
 
 
 class MAError(RuntimeError):
-    pass
+    """MA hat geantwortet, aber den Zugriff abgelehnt oder einen Fehler gemeldet."""
+
+
+class MAUnsupported(MAError):
+    """Endpunkt existiert nicht - anderer Transport muss probiert werden."""
 
 
 class MAClient:
@@ -29,10 +39,11 @@ class MAClient:
         self.base_url = base_url.rstrip("/")
         self.token = token
         self.timeout = timeout
+        self.mode: str | None = None
         self._ws = None
-        self._id = 0
-        self._pending: dict[int, asyncio.Future] = {}
-        self._reader = None
+        self._session: aiohttp.ClientSession | None = None
+        self._pending: dict[str, asyncio.Future] = {}
+        self._reader: asyncio.Task | None = None
 
     async def __aenter__(self):
         await self.connect()
@@ -41,25 +52,137 @@ class MAClient:
     async def __aexit__(self, *_exc):
         await self.close()
 
+    # --- Verbindung aufbauen ---------------------------------------------------
     async def connect(self):
-        host = self.base_url.replace("http://", "").replace("https://", "")
-        url = f"ws://{host}/api/ws?" + urlencode({"authorization": f"bearer {self.token}"})
-        self._ws = await aiohttp.ClientSession().ws_connect(
-            url, timeout=aiohttp.ClientWSTimeout(ws_close=self.timeout)
-        )
-        self._reader = asyncio.create_task(self._read_loop())
+        """HTTP versuchen, bei einem 404 auf WebSocket umsteigen."""
+        try:
+            await self._http_call("config/providers/get", {})
+            self.mode = "http"
+            LOG.info("MA erreichbar über POST %s/api", self.base_url)
+            return
+        except MAUnsupported as exc:
+            LOG.info("MA ohne POST /api (%s) - versuche WebSocket", exc)
+        except MAError:
+            raise
+
+        try:
+            await self._ws_connect()
+            self.mode = "ws"
+            LOG.info("MA erreichbar über WebSocket (%s)", self._ws_url)
+        except MAError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise MAError(
+                f"Music Assistant nicht erreichbar unter {self.base_url}: {exc}. "
+                "Option ma_url prüfen (Standard: http://localhost:8095)."
+            ) from exc
 
     async def close(self):
         if self._reader:
             self._reader.cancel()
             self._reader = None
         if self._ws:
-            await self._ws.close()
-            self._ws = None
+            try:
+                await self._ws.close()
+            finally:
+                self._ws = None
+        if self._session:
+            try:
+                await self._session.close()
+            finally:
+                self._session = None
+        if self._session:
+            await self._session.close()
+            self._session = None
+
+    # --- HTTP ------------------------------------------------------------------
+    async def _http_call(self, command: str, args: dict | None):
+        url = f"{self.base_url}/api"
+        payload = {"command": command, "args": args or {}, "message_id": uuid.uuid4().hex[:8]}
+        try:
+            async with aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=self.timeout)
+            ) as session:
+                async with session.post(
+                    url, json=payload, headers={"Authorization": f"Bearer {self.token}"}
+                ) as resp:
+                    status, text = resp.status, await resp.text()
+        except (aiohttp.ClientError, OSError) as exc:
+            raise MAError(
+                f"Music Assistant nicht erreichbar unter {url}: {exc}. "
+                "Option ma_url prüfen (Standard: http://localhost:8095)."
+            ) from exc
+
+        if status == 404:
+            raise MAUnsupported("POST /api liefert 404")
+        if status == 401:
+            raise MAError(
+                "MA-Token abgelehnt (401). In Music Assistant unter Einstellungen → "
+                "API einen Token anlegen und im Add-on eintragen."
+            )
+        if status == 403:
+            raise MAError(
+                f"MA verweigert den Zugriff (403): {text[:200]} - dem Token fehlt "
+                "wahrscheinlich der Umfang für die Provider-Konfiguration."
+            )
+        if status == 503:
+            raise MAError("MA erwartet zuerst die Erst-Einrichtung (503).")
+        if status >= 400:
+            raise MAError(f"MA antwortete HTTP {status}: {text[:200]}")
+        try:
+            data = json.loads(text)
+        except ValueError:
+            raise MAError(f"MA antwortete ohne JSON (HTTP {status}): {text[:200]}") from None
+        if isinstance(data, dict) and data.get("error"):
+            raise MAError(f"MA-Fehler: {json.dumps(data['error'], ensure_ascii=False)[:300]}")
+        return data
+
+    # --- WebSocket (Fallback für ältere MA-Versionen) --------------------------
+    async def _ws_connect(self):
+        root = self.base_url.replace("https://", "wss://").replace("http://", "ws://")
+        candidates = (
+            (f"{root}/ws", "auth-message"),
+            (f"{root}/api/ws", "auth-message"),
+            (f"{root}/api/ws?authorization=bearer {self.token}", "query"),
+        )
+        errors = []
+        for url, auth_style in candidates:
+            self._session = aiohttp.ClientSession()
+            try:
+                self._ws = await self._session.ws_connect(
+                    url, timeout=aiohttp.ClientWSTimeout(ws_close=self.timeout)
+                )
+            except (aiohttp.ClientError, OSError) as exc:
+                errors.append(f"{url}: {exc}")
+                await self._session.close()
+                self._session = None
+                continue
+            self._ws_url = url
+            self._reader = asyncio.create_task(self._read_loop())
+            if auth_style == "auth-message":
+                await self._ws.send_str(json.dumps({"type": "auth", "token": self.token}))
+            try:
+                await self._ws_call("config/providers/get", {})
+                return
+            except MAError as exc:
+                errors.append(f"{url}: {exc}")
+                await self.close()
+        raise MAError("Kein WebSocket-Zugang bei MA: " + " | ".join(errors))
 
     async def _read_loop(self):
         try:
-            async for raw in self._ws:
+            while True:
+                packet = await self._ws.receive()
+                if packet.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED,
+                                   aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.ERROR):
+                    for fut in self._pending.values():
+                        if not fut.done():
+                            fut.set_exception(MAError("WebSocket von MA geschlossen"))
+                    return
+                # packet.data ist der Text/Bytes-Inhalt - packet selbst ist kein JSON
+                raw = packet.data
+                if isinstance(raw, (bytes, bytearray)):
+                    raw = raw.decode("utf-8", "replace")
                 try:
                     msg = json.loads(raw)
                 except (json.JSONDecodeError, TypeError):
@@ -79,27 +202,30 @@ class MAClient:
                 if not fut.done():
                     fut.set_exception(MAError(f"verbindung_abgebrochen: {exc}"))
 
-    async def command(self, command: str, args: dict | None = None):
+    async def _ws_call(self, command: str, args: dict | None):
         if self._ws is None:
             raise MAError("nicht verbunden")
-        self._id += 1
+        mid = uuid.uuid4().hex[:8]
         fut = asyncio.get_running_loop().create_future()
-        self._pending[self._id] = fut
+        self._pending[mid] = fut
         await self._ws.send_str(
-            json.dumps(
-                {
-                    "message_type": "command",
-                    "command": command,
-                    "args": args or {},
-                    "message_id": self._id,
-                }
-            )
+            json.dumps({"message_type": "command", "command": command, "args": args or {}, "message_id": mid})
         )
         return await asyncio.wait_for(fut, timeout=self.timeout)
+
+    # --- Kommandos -------------------------------------------------------------
+    async def command(self, command: str, args: dict | None = None):
+        if self.mode == "http":
+            return await self._http_call(command, args)
+        if self.mode == "ws":
+            return await self._ws_call(command, args)
+        raise MAError("nicht mit Music Assistant verbunden")
 
     # --- Domäne ----------------------------------------------------------------
     async def providers(self) -> list[dict]:
         result = await self.command("config/providers/get")
+        if isinstance(result, dict):  # HTTP liefert das Ergebnis direkt, WS in "result"
+            result = result.get("providers", result.get("result", []))
         return list(result or [])
 
     async def find_deezer_instances(self, wanted: str | None = None) -> list[dict]:
