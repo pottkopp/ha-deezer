@@ -1,0 +1,75 @@
+"""Zahlen/Daten um den ARL herum (Vorwarnung ist hier drin, nicht im Intervall-Raten)."""
+from datetime import date, datetime
+
+from homeassistant.components.sensor import SensorEntity, SensorEntityDescription
+from homeassistant.const import EntityCategory, UnitOfTime
+
+from .entity import ArlEntity
+
+DESCRIPTIONS: tuple[SensorEntityDescription, ...] = (
+    SensorEntityDescription(
+        key="days_left",
+        translation_key="days_left",
+        name="ARL Restlaufzeit",
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        icon="mdi:calendar-clock",
+    ),
+    SensorEntityDescription(
+        key="expires",
+        translation_key="expires",
+        name="ARL laeuft ab",
+        icon="mdi:calendar-end",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SensorEntityDescription(
+        key="ma_status",
+        translation_key="ma_status",
+        name="MA-Quellenstatus",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        icon="mdi:music",
+    ),
+    SensorEntityDescription(
+        key="arl_code",
+        translation_key="arl_code",
+        name="Deezer-Fehlercode",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        icon="mdi:alert-outline",
+    ),
+    SensorEntityDescription(
+        key="arl_hash",
+        translation_key="arl_hash",
+        name="ARL-Fingerprint",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        icon="mdi:fingerprint",
+    ),
+)
+
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    coordinator = entry.runtime_data
+    async_add_entities(ArlSensor(coordinator, d) for d in DESCRIPTIONS)
+
+
+class ArlSensor(ArlEntity, SensorEntity):
+    @property
+    def native_value(self):
+        data = self.coordinator.data or {}
+        key = self.entity_description.key
+        if key == "expires":
+            raw = data.get("expires_iso")
+            if not raw:
+                return None
+            try:
+                return datetime.fromisoformat(raw).date()
+            except ValueError:
+                return raw
+        if key == "days_left":
+            value = data.get("days_left")
+            return int(value) if isinstance(value, (int, float)) else None
+        return data.get(key)
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        data = self.coordinator.data or {}
+        return {"last_check": data.get("last_check"), "state_age_s": data.get("state_age_s")}

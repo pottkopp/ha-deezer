@@ -1,0 +1,56 @@
+name: Deezer ARL Helper
+version: 0.1.0
+slug: deezer_arl_helper
+description: >
+  Haellt den Deezer-ARL-Token fuer Music Assistant frisch: persistentes Browserprofil,
+  woechentlicher Besuch von deezer.com (schiebt das Gueltigkeitsfenster), optionale
+  automatische Erneuerung, und Sensoren fuer "ARL gaeltig / Tage restlich".
+url: https://github.com/DEIN-REPO/home-assistant-addons
+arch:
+  - amd64
+  - aarch64
+startup: system
+advanced: true
+
+# Der Helper erreicht das MA-Add-on (host_network) und HA Core auf der localhost-Schnittstelle.
+host_network: true
+ports:
+  8099/tcp: 8099
+
+ingress: true
+ingress_port: 8099
+ingress_stream: true
+panel_icon: mdi:music-circle
+
+# Damit die Begleit-Integration (custom_components/deezer_arl) den Helper automatisch findet.
+discovery:
+  - deezer_arl
+
+hassio_api: true
+hassio_role: manager
+homeassistant_api: true
+
+map:
+  - share:rw
+  - config:rw
+
+# Persistente Daten (Browserprofil mit Live-Tokens, Secrets) leben in /data -
+# bewusst NICHT im Backup, sonst liegt der Abo-Login in jeder Sicherung.
+backup_exclude:
+  - profile/*
+  - secrets.json
+
+options:
+  ma_url: "http://localhost:8095"
+  deezer_instance: ""
+  renew_mode: "manual"
+  warn_days: 21
+  check_interval_days: 5
+  install_integration: true
+schema:
+  ma_url: str
+  deezer_instance: str?
+  renew_mode: list(manual|auto)
+  warn_days: int
+  check_interval_days: int
+  install_integration: bool

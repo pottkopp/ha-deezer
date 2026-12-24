@@ -1,0 +1,8 @@
+# Nie ins Repository: Browserprofil mit Live-Tokens, Testartefakte, venv
+dz-arl-profile/
+arl-watch.jsonl
+dz-arl-selbsttest.json
+.venv/
+__pycache__/
+*.pyc
+.write_probe

@@ -1,0 +1,295 @@
+"""HTTP-API, Ingress-UI und Scheduler fuer den Deezer-ARL-Helper.
+
+Zustaende werden ausschliesslich in /data/state.json abgelegt; die Begleit-Integration
+pollt GET /api/state und baut daraus die HA-Entitaeten.
+"""
+import asyncio
+import json
+import logging
+import os
+import secrets
+import time
+from pathlib import Path
+
+from aiohttp import web
+
+import bootstrap
+import masset
+import store
+from deezer import Session
+
+LOG = logging.getLogger("helper")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+PORT = int(os.environ.get("DEEZER_ARL_PORT", "8099"))
+OPTIONS_FILE = Path("/data/options.json")
+TOKEN_FILE = store.DATA + "/api_token"
+
+
+def options() -> dict:
+    try:
+        return json.loads(OPTIONS_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def api_token() -> str:
+    """Eigenes Token fuer die Begleit-Integration (steht im Add-on-Log und in der UI)."""
+    path = Path(TOKEN_FILE)
+    if path.exists():
+        return path.read_text(encoding="utf-8").strip()
+    token = secrets.token_urlsafe(32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(token, encoding="utf-8")
+    os.chmod(path, 0o600)
+    LOG.info("API-Token fuer die Begleit-Integration: %s", token)
+    return token
+
+
+# --- Kernablaeufe ---------------------------------------------------------------
+async def check(push: bool = False) -> dict:
+    """Browserprofil besuchen -> ARL slide/ablesen -> optional in MA schreiben."""
+    opts = options()
+    result = {"started_at": store._now()}
+    try:
+        async with Session(store.PROFILE_DIR) as ses:
+            slid = await ses.visit_and_slide()
+            state = {
+                "arl_present": slid["arl_present"],
+                "arl_hash": slid["arl_hash"],
+                "expires_iso": slid["expires_iso"],
+                "days_left": slid["days_left"],
+                "arl_valid": slid["arl_valid"],
+                "arl_code": slid["arl_code"],
+                "profile_logged_in": slid["profile_logged_in"],
+                "last_check": store._now(),
+                "last_error": None,
+            }
+            if push and slid.get("arl_value"):
+                state["arl_value_cached"] = True
+                result["push"] = await push_to_ma(slid["arl_value"], slid["arl_hash"])
+            state = store.write_state(**state)
+            result["state"] = store.derive_flags(state, int(opts.get("warn_days", 21)))
+            return result
+    except Exception as exc:  # noqa: BLE001
+        LOG.exception("check fehlgeschlagen")
+        state = store.write_state(last_check=store._now(), last_error=f"check: {exc}")
+        result["error"] = str(exc)
+        result["state"] = store.derive_flags(state, int(opts.get("warn_days", 21)))
+        return result
+
+
+async def push_to_ma(arl: str, arl_hash: str) -> dict:
+    opts = options()
+    token = store.read_secrets().get("ma_token")
+    if not token:
+        return {"ok": False, "reason": "ma_token fehlt (UI ausfuellen)"}
+    try:
+        async with masset.MAClient(str(opts.get("ma_url")), token) as ma:
+            matches = await ma.find_deezer_instances(opts.get("deezer_instance") or None)
+            if not matches:
+                store.write_state(ma_status="not_found")
+                return {"ok": False, "reason": "keine Deezer-Instanz in MA gefunden"}
+            if len(matches) > 1:
+                return {"ok": False, "reason": f"{len(matches)} Deezer-Instanzen, deezer_instance setzen",
+                        "instances": [m.get("id") or m.get("instance_id") for m in matches]}
+            instance_id = matches[0].get("id") or matches[0].get("instance_id")
+            outcome = await ma.push_arl(instance_id, arl)
+            store.write_state(
+                last_push=store._now(),
+                last_pushed_hash=arl_hash,
+                ma_status=outcome.get("status"),
+                ma_instance=instance_id,
+                last_error=None if outcome.get("status") == "loaded" else str(outcome.get("last_error")),
+            )
+            return {"ok": outcome.get("status") == "loaded", "instance_id": instance_id, **outcome}
+    except Exception as exc:  # noqa: BLE001
+        LOG.exception("MA-Push fehlgeschlagen")
+        store.write_state(ma_status="error", last_error=f"push: {exc}")
+        return {"ok": False, "reason": str(exc)}
+
+
+async def renew(email: str | None = None, password: str | None = None, persist: bool = False) -> dict:
+    """Login (nur noetig, wenn das Profil raus ist) und anschl. Push nach MA."""
+    secrets_store = store.read_secrets()
+    email = email or secrets_store.get("deezer_email")
+    password = password or secrets_store.get("deezer_password")
+    if persist and email and password:
+        store.write_secrets(deezer_email=email, deezer_password=password)
+    elif persist:
+        store.write_secrets(deezer_email=None, deezer_password=None)
+    if not (email and password):
+        outcome = await check(push=True)
+        outcome["reason"] = "keine Zugangsdaten: Profil muss eingeloggt sein (UI-Login)"
+        return outcome
+    try:
+        async with Session(store.PROFILE_DIR) as ses:
+            res = await ses.login(str(email), str(password))
+            if not res.get("ok"):
+                store.write_state(last_error=f"login: {res.get('reason')}", profile_logged_in=False)
+                return {"ok": False, **res}
+            store.write_state(
+                last_renew=store._now(),
+                arl_present=True,
+                arl_hash=res["arl_hash"],
+                expires_iso=res["expires_iso"],
+                days_left=res["days_left"],
+                arl_valid=res["arl_valid"],
+                profile_logged_in=True,
+                rotation_seen=True,
+                last_error=None,
+            )
+            push = await push_to_ma(res["arl_value"], res["arl_hash"])
+            return {"ok": True, "login": res, "push": push}
+    except Exception as exc:  # noqa: BLE001
+        LOG.exception("renew fehlgeschlagen")
+        store.write_state(last_error=f"renew: {exc}")
+        return {"ok": False, "reason": str(exc)}
+
+
+async def scheduler():
+    while True:
+        opts = options()
+        interval = max(1, int(opts.get("check_interval_days", 5))) * 86400
+        state = store.read_state()
+        flags = store.derive_flags(state, int(opts.get("warn_days", 21)))
+        try:
+            needs_work = (
+                not flags["arl_ok"]
+                or flags["push_pending"]
+                or (state.get("days_left") is not None and state["days_left"] <= int(opts.get("warn_days", 21)))
+            )
+            await check(push=bool(needs_work))
+        except Exception:  # noqa: BLE001
+            LOG.exception("Scheduler-Lauf fehlgeschlagen")
+        await asyncio.sleep(interval)
+
+
+# --- HTTP -----------------------------------------------------------------------
+def _authorized(request: web.Request) -> bool:
+    if request.headers.get("X-Ingress-UserId") or request.headers.get("X-Proxy-Request"):
+        # Aufrufe durch HA-Ingress/Supervisor sind bereits autorisiert.
+        return True
+    supplied = request.headers.get("Authorization", "").replace("Bearer ", "")
+    return secrets.compare_digest(supplied, api_token())
+
+
+async def api_state(request: web.Request):
+    if not _authorized(request):
+        return web.json_response({"error": "unauthorized"}, status=401)
+    state = store.read_state()
+    flags = store.derive_flags(state, int(options().get("warn_days", 21)))
+    payload = {
+        "helper_alive": True,
+        "server_time": int(time.time()),
+        "mode": str(options().get("renew_mode", "manual")),
+        "arl_present": state["arl_present"],
+        "arl_hash": state["arl_hash"],
+        "arl_valid": state["arl_valid"],
+        "arl_code": state["arl_code"],
+        "expires_iso": state["expires_iso"],
+        "days_left": state["days_left"],
+        "profile_logged_in": state["profile_logged_in"],
+        "ma_status": state["ma_status"],
+        "ma_instance": state["ma_instance"],
+        "last_check": state["last_check"],
+        "last_renew": state["last_renew"],
+        "last_push": state["last_push"],
+        "last_error": state["last_error"],
+        "state_age_s": state.get("state_age_s"),
+        **flags,
+    }
+    return web.json_response(payload)
+
+
+async def api_check(request: web.Request):
+    if not _authorized(request):
+        return web.json_response({"error": "unauthorized"}, status=401)
+    return web.json_response(await check(push=True))
+
+
+async def api_renew(request: web.Request):
+    if not _authorized(request):
+        return web.json_response({"error": "unauthorized"}, status=401)
+    data = await request.json() if request.can_read_body else {}
+    return web.json_response(
+        await renew(
+            email=data.get("email") or None,
+            password=data.get("password") or None,
+            persist=bool(data.get("persist")),
+        )
+    )
+
+
+async def api_ma_token(request: web.Request):
+    """MA-Token setzen (Passwort des Nutzers, nicht das API-Token dieses Add-ons)."""
+    if not _authorized(request):
+        return web.json_response({"error": "unauthorized"}, status=401)
+    data = await request.json()
+    store.write_secrets(ma_token=data.get("ma_token") or None)
+    return web.json_response({"ok": True})
+
+
+async def ui(request: web.Request):
+    state = store.read_state()
+    flags = store.derive_flags(state, int(options().get("warn_days", 21)))
+    rows = "".join(
+        f"<tr><th>{k}</th><td>{v}</td></tr>"
+        for k, v in state.items()
+        if k not in ("arl_value_cached",)
+    )
+    html = f"""<!doctype html><meta charset=utf-8><title>Deezer ARL Helper</title>
+<style>body{{font:15px system-ui;margin:2rem;max-width:52rem}}table{{border-collapse:collapse}}
+th,td{{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #ddd}}.ok{{color:#179c48}}.bad{{color:#d1242f}}</style>
+<h1>Deezer ARL Helper</h1>
+<p>Status: <b class="{'ok' if flags['arl_ok'] else 'bad'}">
+{'ARL gueltig' if flags['arl_ok'] else 'ARL NICHT gueltig (' + str(state.get('arl_code')) + ')'}</b>
+ &middot; Resttage: <b>{state.get('days_left')}</b> &middot; Ablauf: {state.get('expires_iso')}
+ &middot; Profil eingeloggt: {state.get('profile_logged_in')}</p>
+<form method=post onsubmit="return send(event,'/api/renew')">
+  <h2>Erneuern</h2>
+  <label>E-Mail <input name=email value="{state.get('ma_instance') or ''}"></label>
+  <label>Passwort <input name=password type=password placeholder='nur wenn Profil raus'></label>
+  <label><input type=checkbox name=persist> Zugangsdaten im Add-on speichern</label>
+  <button type=submit>Jetzt erneuern</button>
+</form>
+<form method=post onsubmit="return send(event,'/api/check')"><button>Jetzt pruefen</button></form>
+<form method=post onsubmit="return send(event,'/api/ma_token')"><label>MA-Token <input name=ma_token></label><button>Speichern</button></form>
+<h2>Rohdaten</h2><table>{rows}</table>
+<script>
+async function send(e,url){{e.preventDefault();const f=new FormData(e.target);
+const body={{}};for(const [k,v] of f)body[k]=(v===undefined||v==='on')?true:v;
+if(e.target.querySelector('[type=checkbox]'))body.persist=!!e.target.querySelector('[type=checkbox]').checked;
+const r=await fetch(url,{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify(body)}});
+alert(JSON.stringify(await r.json(),null,1));location.reload();return false;}}
+</script>"""
+    return web.Response(text=html, content_type="text/html")
+
+
+async def main():
+    api_token()  # erzeugt/protokolliert das Token frueh
+    opts = options()
+    store.write_state(mode=str(opts.get("renew_mode", "manual")))
+    # 1) Begleit-Integration in /config/custom_components bereitstellen
+    boot = bootstrap.sync_integration(bool(opts.get("install_integration", True)))
+    LOG.info("Bootstrap Integration: %s", boot)
+    app = web.Application()
+    app.router.add_get("/", ui)
+    app.router.add_get("/api/state", api_state)
+    app.router.add_post("/api/check", api_check)
+    app.router.add_post("/api/renew", api_renew)
+    app.router.add_post("/api/ma_token", api_ma_token)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "0.0.0.0", PORT)
+    await site.start()
+    LOG.info("Deezer ARL Helper laeuft auf Port %d", PORT)
+    # 2) erst nach dem Hochfahren neu starten, sonst startet sich Core permanent selbst
+    asyncio.create_task(bootstrap.restart_core_if_needed(boot))
+    asyncio.create_task(scheduler())
+    while True:
+        await asyncio.sleep(3600)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
