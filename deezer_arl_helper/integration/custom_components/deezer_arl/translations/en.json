@@ -72,6 +72,12 @@
       },
       "renew": {
         "name": "ARL jetzt erneuern"
+      },
+      "ma_check": {
+        "name": "Check Deezer source in Music Assistant"
+      },
+      "ma_deep_check": {
+        "name": "Reload the source and re-validate its ARL"
       }
     }
   }

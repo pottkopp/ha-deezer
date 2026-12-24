@@ -131,6 +131,16 @@ Nur wenn dieser Flow nicht existiert (ältere MA-Version), fällt der Helper auf
 `config/providers/save` zurück; welcher Weg genommen wurde, steht in
 `ma_push_weg` und `ma_push_schritte`.
 
+**Der Nachweis geht aber trotzdem – über MA selbst:** die Schaltfläche
+„MA-Quelle neu laden und ARL nachweisen" (`POST /api/ma_deep_check`) löst
+`config/providers/reload` aus. Beim Neuladen verbindet sich Deezer mit dem in
+`setup_data` gespeicherten ARL; scheitert das, merkt sich MA den Fehler und
+meldet ihn als `last_error` mit `translation_key: arl_rejected`. Der Helper liest
+nur dieses Urteil aus – der Tokenwert selbst erreicht ihn zu keinem Zeitpunkt.
+Dafür muss der MA-Token den Umfang `CONFIG_PROVIDERS_OWN` haben, und die Quelle
+wird dabei kurz neu geladen (laufende Wiedergabe kann einen Moment unterbrochen
+werden). Die flache Prüfung ohne dieses Wort lädt nichts neu.
+
 Eine eigene Validierung des in MA gespeicherten ARLs ist über die API nicht möglich.
 Der Helper fragt `config/providers/get_value` trotzdem – mit `default: ""`, weil MA
 einen fehlenden Schlüssel sonst als KeyError und damit als **HTTP 500 „Internal

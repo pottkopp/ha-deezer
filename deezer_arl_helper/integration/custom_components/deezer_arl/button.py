@@ -10,6 +10,8 @@ LOGGER = logging.getLogger(__name__)
 DESCRIPTIONS: tuple[tuple[ButtonEntityDescription, str], ...] = (
     (ButtonEntityDescription(key="check", translation_key="check", name="ARL jetzt prüfen"), "/api/check"),
     (ButtonEntityDescription(key="renew", translation_key="renew", name="ARL jetzt erneuern"), "/api/renew"),
+    (ButtonEntityDescription(key="ma_check", translation_key="ma_check", name="Deezer-Quelle in MA prüfen"), "/api/ma_arl_check"),
+    (ButtonEntityDescription(key="ma_deep_check", translation_key="ma_deep_check", name="MA-Quelle neu laden und ARL nachweisen"), "/api/ma_deep_check"),
 )
 
 

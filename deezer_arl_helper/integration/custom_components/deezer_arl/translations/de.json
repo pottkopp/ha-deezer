@@ -72,6 +72,12 @@
       },
       "renew": {
         "name": "ARL jetzt erneuern"
+      },
+      "ma_check": {
+        "name": "Deezer-Quelle in MA prüfen"
+      },
+      "ma_deep_check": {
+        "name": "MA-Quelle neu laden und ARL nachweisen"
       }
     }
   }

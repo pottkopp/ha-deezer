@@ -287,6 +287,19 @@ class MAClient:
                            "(der Deezer-ARL liegt in setup_data, das nie über die API geliefert wird)"}
         return {"readable": True, "value": str(result), "why": None}
 
+    async def reload_provider(self, instance_id: str) -> None:
+        """Quelle in MA neu laden. Dabei läuft Deezer's eigener ARL-Nachweis:
+        scheitert er, merkt sich MA den Fehler in last_error (arl_rejected).
+        Benötigt den Token-Umfang CONFIG_PROVIDERS_OWN."""
+        await self.command("config/providers/reload", {"instance_id": instance_id})
+
+    async def provider_entry(self, instance_id: str) -> dict:
+        """Ein einzelnen Provider-Eintrag frisch holen (Status, last_error)."""
+        for entry in await self.providers():
+            if entry.get("instance_id") == instance_id:
+                return entry
+        return {}
+
     async def push_arl(self, instance_id: str, arl: str) -> dict:
         """Neuen ARL in MA hinterlegen.
 

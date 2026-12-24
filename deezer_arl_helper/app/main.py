@@ -151,8 +151,11 @@ def _flatten_error(err):
     return (str(err) if err else None, None)
 
 
-async def ma_arl_check() -> dict:
+async def ma_arl_check(deep: bool = False) -> dict:
     """Deezer-Quelle in MA prüfen: Status und gemeldeter Fehler.
+
+    deep=True lädt die Quelle in MA neu - dabei weist Deezer den dort gespeicherten
+    ARL neu nach, ohne dass der Wert selbst jemals bei uns landet."
 
     MA hält den Deezer-ARL in setup_data und liefert ihn über die API nicht zurück
     (config/providers/get_value sucht in den values). Dann entfällt die eigene
@@ -175,6 +178,18 @@ async def ma_arl_check() -> dict:
                         "instances": [m.get("instance_id") for m in matches]}
             entry = matches[0]
             instance_id = entry.get("instance_id")
+            dauer = None
+            if deep:
+                # Neu laden, dann warten bis MA seinen Ladezustand gemeldet hat
+                started = time.monotonic()
+                await ma.reload_provider(instance_id)
+                for _ in range(20):
+                    await asyncio.sleep(1)
+                    fresh = await ma.provider_entry(instance_id)
+                    if fresh and fresh.get("status") in ("loaded", "unloaded", "invalid", "not_loaded"):
+                        entry = fresh
+                        break
+                dauer = round(time.monotonic() - started, 1)
             status = entry.get("status")
             err_key, err_reason = _flatten_error(entry.get("last_error"))
             probe = None
@@ -196,6 +211,7 @@ async def ma_arl_check() -> dict:
             )
             return {"ok": status == "loaded" and not err_key,
                     "instance_id": instance_id, "status": status,
+                    "tiefgeprueft": bool(deep), "ladezeit_s": dauer,
                     "letzter_fehler": err_key, "fehlergrund": err_reason,
                     "arl_aus_api_lesbar": bool(value), "hinweis": why,
                     "arl_pruefung": ({"gueltig_bei_deezer": probe["arl_valid"],
@@ -329,6 +345,13 @@ async def api_ma_arl_check(request: web.Request):
     return web.json_response(await ma_arl_check())
 
 
+async def api_ma_deep_check(request: web.Request):
+    """Wie ma_arl_check, aber mit Reload der Quelle - Deezer weist den MA-ARL dabei neu nach."""
+    if not _authorized(request):
+        return web.json_response({"error": "unauthorized"}, status=401)
+    return web.json_response(await ma_arl_check(deep=True))
+
+
 async def api_restart_ack(request: web.Request):
     """Die Integration meldet ihre geladene Version. Nur wenn sie zur Version im Image
     passt, war der Neustart wirklich - sonst wuerde ein wartendes Flag zu frueh loeschen."""
@@ -415,6 +438,7 @@ th,td{{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #ddd}}.ok{{co
 <form method=post onsubmit="return send(event,'api/ma_token')"><label>MA-Token <input name=ma_token></label><button>Speichern</button></form>
 <form method=post onsubmit="return send(event,'api/ma_test')"><button>MA-Verbindung prüfen</button></form>
 <form method=post onsubmit="return send(event,'api/ma_arl_check')"><button>Deezer-Quelle in MA prüfen</button></form>
+<form method=post onsubmit="return send(event,'api/ma_deep_check')"><button>MA-Quelle neu laden und ARL nachweisen</button> <small> lädt die Quelle in MA kurz neu; Deezer weist den dort gespeicherten ARL dabei neu aus, sein Wert erreicht uns nie</small></form>
 <form onsubmit="return refresh(event)"><button>Status neu laden</button></form>
 <h2>Ergebnis</h2><pre id=out>Noch keine Aktion ausgeführt.</pre>
 <h2>Rohdaten <small>(nach jeder Aktion automatisch neu geladen)</small></h2>
@@ -497,6 +521,7 @@ async def main():
     app.router.add_post("/api/restart_ack", api_restart_ack)
     app.router.add_post("/api/ma_test", api_ma_test)
     app.router.add_post("/api/ma_arl_check", api_ma_arl_check)
+    app.router.add_post("/api/ma_deep_check", api_ma_deep_check)
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", PORT)
