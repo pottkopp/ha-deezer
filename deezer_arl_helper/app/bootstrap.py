@@ -89,4 +89,4 @@ async def restart_core_if_needed(result: dict) -> bool:
         except (aiohttp.ClientError, OSError) as exc:
             last = f"{base}: {exc}"
     LOG.warning("Core-Neustart nicht moeglich (%s) - HA Core bitte manuell neu starten", last)
-        return False
+    return False
