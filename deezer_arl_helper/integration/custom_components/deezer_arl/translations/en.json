@@ -57,7 +57,7 @@
         "name": "ARL läuft ab"
       },
       "ma_status": {
-        "name": "MA-Quellenstatus"
+        "name": "Music Assistant source status"
       },
       "arl_code": {
         "name": "Deezer-Fehlercode"
@@ -77,10 +77,10 @@
         "name": "Renew the ARL now"
       },
       "ma_check": {
-        "name": "Token-Status in MA abfragen"
+        "name": "Query the token status in Music Assistant"
       },
       "ma_deep_check": {
-        "name": "Token in MA neu nachweisen lassen"
+        "name": "Re-validate the token in Music Assistant"
       }
     }
   }
