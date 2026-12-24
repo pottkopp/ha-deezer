@@ -18,7 +18,7 @@ DESCRIPTIONS: tuple[SensorEntityDescription, ...] = (
     SensorEntityDescription(
         key="expires",
         translation_key="expires",
-        name="ARL laeuft ab",
+        name="ARL läuft ab",
         icon="mdi:calendar-end",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),

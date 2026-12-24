@@ -1,7 +1,7 @@
-"""HTTP-API, Ingress-UI und Scheduler fuer den Deezer-ARL-Helper.
+"""HTTP-API, Ingress-UI und Scheduler für den Deezer-ARL-Helper.
 
-Zustaende werden ausschliesslich in /data/state.json abgelegt; die Begleit-Integration
-pollt GET /api/state und baut daraus die HA-Entitaeten.
+Zustände werden ausschließlich in /data/state.json abgelegt; die Begleit-Integration
+pollt GET /api/state und baut daraus die HA-Entitäten.
 """
 import asyncio
 import json
@@ -34,7 +34,7 @@ def options() -> dict:
 
 
 def api_token() -> str:
-    """Eigenes Token fuer die Begleit-Integration (steht im Add-on-Log und in der UI)."""
+    """Eigenes Token für die Begleit-Integration (steht im Add-on-Log und in der UI)."""
     path = Path(TOKEN_FILE)
     if path.exists():
         return path.read_text(encoding="utf-8").strip()
@@ -42,11 +42,11 @@ def api_token() -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(token, encoding="utf-8")
     os.chmod(path, 0o600)
-    LOG.info("API-Token fuer die Begleit-Integration: %s", token)
+    LOG.info("API-Token für die Begleit-Integration: %s", token)
     return token
 
 
-# --- Kernablaeufe ---------------------------------------------------------------
+# --- Kernabläufe ---------------------------------------------------------------
 async def check(push: bool = False) -> dict:
     """Browserprofil besuchen -> ARL slide/ablesen -> optional in MA schreiben."""
     opts = options()
@@ -83,7 +83,7 @@ async def push_to_ma(arl: str, arl_hash: str) -> dict:
     opts = options()
     token = store.read_secrets().get("ma_token")
     if not token:
-        return {"ok": False, "reason": "ma_token fehlt (UI ausfuellen)"}
+        return {"ok": False, "reason": "ma_token fehlt (UI ausfüllen)"}
     try:
         async with masset.MAClient(str(opts.get("ma_url")), token) as ma:
             matches = await ma.find_deezer_instances(opts.get("deezer_instance") or None)
@@ -110,7 +110,7 @@ async def push_to_ma(arl: str, arl_hash: str) -> dict:
 
 
 async def renew(email: str | None = None, password: str | None = None, persist: bool = False) -> dict:
-    """Login (nur noetig, wenn das Profil raus ist) und anschl. Push nach MA."""
+    """Login (nur nötig, wenn das Profil raus ist) und anschl. Push nach MA."""
     secrets_store = store.read_secrets()
     email = email or secrets_store.get("deezer_email")
     password = password or secrets_store.get("deezer_password")
@@ -243,7 +243,7 @@ async def ui(request: web.Request):
 th,td{{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #ddd}}.ok{{color:#179c48}}.bad{{color:#d1242f}}</style>
 <h1>Deezer ARL Helper</h1>
 <p>Status: <b class="{'ok' if flags['arl_ok'] else 'bad'}">
-{'ARL gueltig' if flags['arl_ok'] else 'ARL NICHT gueltig (' + str(state.get('arl_code')) + ')'}</b>
+{'ARL gültig' if flags['arl_ok'] else 'ARL NICHT gültig (' + str(state.get('arl_code')) + ')'}</b>
  &middot; Resttage: <b>{state.get('days_left')}</b> &middot; Ablauf: {state.get('expires_iso')}
  &middot; Profil eingeloggt: {state.get('profile_logged_in')}</p>
 <form method=post onsubmit="return send(event,'/api/renew')">
@@ -253,7 +253,7 @@ th,td{{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #ddd}}.ok{{co
   <label><input type=checkbox name=persist> Zugangsdaten im Add-on speichern</label>
   <button type=submit>Jetzt erneuern</button>
 </form>
-<form method=post onsubmit="return send(event,'/api/check')"><button>Jetzt pruefen</button></form>
+<form method=post onsubmit="return send(event,'/api/check')"><button>Jetzt prüfen</button></form>
 <form method=post onsubmit="return send(event,'/api/ma_token')"><label>MA-Token <input name=ma_token></label><button>Speichern</button></form>
 <h2>Rohdaten</h2><table>{rows}</table>
 <script>
@@ -267,7 +267,7 @@ alert(JSON.stringify(await r.json(),null,1));location.reload();return false;}}
 
 
 async def main():
-    api_token()  # erzeugt/protokolliert das Token frueh
+    api_token()  # erzeugt/protokolliert das Token früh
     opts = options()
     store.write_state(mode=str(opts.get("renew_mode", "manual")))
     # 1) Begleit-Integration in /config/custom_components bereitstellen
@@ -283,7 +283,7 @@ async def main():
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", PORT)
     await site.start()
-    LOG.info("Deezer ARL Helper laeuft auf Port %d", PORT)
+    LOG.info("Deezer ARL Helper läuft auf Port %d", PORT)
     # 2) Discovery melden, damit die Begleit-Integration automatisch auftaucht
     LOG.info("Discovery: %s", await bootstrap.publish_discovery(PORT))
     # 3) erst nach dem Hochfahren neu starten, sonst startet sich Core permanent selbst

@@ -69,8 +69,8 @@ def _write_json(path: str, payload: dict) -> None:
 def read_state() -> dict:
     with _lock:
         state = _read_json(STATE_FILE, DEFAULT_STATE)
-    # "helper_alive" ist bewusst nicht gespeichert: faellt der Helper um, zeigt die
-    # Integration das ueber den Verbindungsfehler, nicht ueber einen alten Wert.
+    # "helper_alive" ist bewusst nicht gespeichert: fällt der Helper um, zeigt die
+    # Integration das über den Verbindungsfehler, nicht über einen alten Wert.
     state["helper_started_at"] = state.get("helper_started_at") or STARTED_AT
     state["state_age_s"] = int(time.time() - os.path.getmtime(STATE_FILE)) if os.path.exists(STATE_FILE) else None
     return state
@@ -85,7 +85,7 @@ def write_state(**changes) -> dict:
 
 
 def read_secrets() -> dict:
-    """Deezer-Passwort nur, wenn der Nutzer 'speichern' ausdruecklich gewaehlt hat."""
+    """Deezer-Passwort nur, wenn der Nutzer 'speichern' ausdrücklich gewählt hat."""
     return _read_json(SECRETS_FILE, {})
 
 

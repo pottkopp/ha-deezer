@@ -1,10 +1,10 @@
 name: Deezer ARL Helper
-version: 0.1.3
+version: 0.1.4
 slug: deezer_arl_helper
 description: >
-  Haellt den Deezer-ARL-Token fuer Music Assistant frisch: persistentes Browserprofil,
-  woechentlicher Besuch von deezer.com (schiebt das Gueltigkeitsfenster), optionale
-  automatische Erneuerung, und Sensoren fuer "ARL gaeltig / Tage restlich".
+  Hält den Deezer-ARL-Token für Music Assistant frisch: persistentes Browserprofil,
+  wöchentlicher Besuch von deezer.com (schiebt das Gültigkeitsfenster), optionale
+  automatische Erneuerung, und Sensoren für "ARL gültig / Tage restlich".
 url: https://github.com/pottkopp/ha-deezer
 arch:
   - amd64
@@ -35,8 +35,8 @@ map:
   - share:rw
   - config:rw
 
-# Erlaubte Werte sind nur hot|cold - ein ungueltiger Wert laesst den Supervisor das
-# Add-on kommentarlos ueberspringen. /data enthaelt den live Abo-Login (ARL,
+# Erlaubte Werte sind nur hot|cold - ein ungültiger Wert lässt den Supervisor das
+# Add-on kommentarlos überspringen. /data enthält den live Abo-Login (ARL,
 # refresh-token), der darf in keiner Sicherung landen.
 backup: cold
 backup_exclude:

@@ -1,13 +1,13 @@
-"""Deezer-Session: persistentes Chromium-Profil, ARL ablesen, Gueltigkeit pruefen,
+"""Deezer-Session: persistentes Chromium-Profil, ARL ablesen, Gültigkeit prüfen,
 Login inkl. Akamai-Challenge-Wiederholung.
 
-Alle Ablaeufe sind aus dem PoC gegen deezer.com uebernommen:
+Alle Abläufe sind aus dem PoC gegen deezer.com übernommen:
   * Login liegt nicht mehr auf www.deezer.com, sondern auf account.deezer.com
     (Felder input[type=email] / input[type=password], Button "Log in").
   * Der erste Login-Versuch liefert oft HTTP 428 mit {"sec-cp-challenge":"true"} -
-    das Akamai-JS loest die Proof-of-Work im Browser selbst, also: warten und erneut
+    das Akamai-JS löst die Proof-of-Work im Browser selbst, also: warten und erneut
     versuchen (max. 3x), nicht aufgeben.
-  * Werte müssen ueber den NATIVEN Value-Setter gesetzt werden, sonst ignoriert das
+  * Werte müssen über den NATIVEN Value-Setter gesetzt werden, sonst ignoriert das
     React-Frontend die Eingabe.
 """
 import asyncio
@@ -32,9 +32,9 @@ USER_AGENT = (
 )
 
 # Deezers eigener Autolog-Endpunkt antwortet bei kaputtem Token mit USER_AUTH_ERROR
-# "arl_expired" - genau das Signal, das uns eine echten Vorwarnung ermoeglicht.
+# "arl_expired" - genau das Signal, das uns eine echten Vorwarnung ermöglicht.
 # Wichtig: als IIFE ((async()=>{})()), weil CDP - anders als Playwright - einen
-# nackten Arrow-Function-Ausdruck nicht ausfuehrt (sonst kommt kein "value" zurueck).
+# nackten Arrow-Function-Ausdruck nicht ausführt (sonst kommt kein "value" zurück).
 PROBE_JS = """(async () => {
   const r = await fetch('/ajax/gw-light.php?method=deezer_userAutolog&input=3&api_version=1.0&api_token=&cid=' + Date.now(),
     { method: 'POST', credentials: 'include', headers: {'content-type': 'application/json'}, body: '{}' });
@@ -175,8 +175,8 @@ class Session:
         }
 
     async def probe(self) -> dict:
-        """Gueltigkeit serverseitig pruefen (nicht nur dem Cookie-Datum vertrauen).
-        Setzt voraus, dass die Seite geladen ist (gleiche Origin fuer fetch)."""
+        """Gültigkeit serverseitig prüfen (nicht nur dem Cookie-Datum vertrauen).
+        Setzt voraus, dass die Seite geladen ist (gleiche Origin für fetch)."""
         try:
             raw = await self.cdp.evaluate(PROBE_JS)
         except CDPError as exc:

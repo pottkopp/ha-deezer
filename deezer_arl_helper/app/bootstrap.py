@@ -2,8 +2,8 @@
 
 Notwendig, weil der Supervisor keine Dateien ausserhalb von Git-Quellen kennt:
 das Add-on bringt die Integration im Image mit und spiegelt sie in die HA-Konfiguration
-(map: config:rw). Danach ist einmalig ein Core-Neustart noetig - das Add-on loest ihn
-selbst aus, aber nur wenn sich die Version wirklich geaendert hat (kein Restart-Loop).
+(map: config:rw). Danach ist einmalig ein Core-Neustart nötig - das Add-on löst ihn
+selbst aus, aber nur wenn sich die Version wirklich geändert hat (kein Restart-Loop).
 """
 import json
 import logging
@@ -24,7 +24,7 @@ SRC_DIR = Path(os.environ.get("INTEGRATION_SRC", "/opt/helper/integration/custom
 def _ha_config_dir() -> Path:
     """Der Supervisor mountet die HA-Konfiguration je nach Manifest-Typ unter
     /config (alter 'config'-Typ) oder /homeassistant ('homeassistant_config').
-    Erkannt wird der Mount ueber configuration.yaml - damit funktioniert beides."""
+    Erkannt wird der Mount über configuration.yaml - damit funktioniert beides."""
     if os.environ.get("HA_CONFIG_DIR"):
         return Path(os.environ["HA_CONFIG_DIR"])
     for candidate in ("/config", "/homeassistant"):
@@ -77,7 +77,7 @@ def sync_integration(enabled: bool) -> dict:
 
 
 async def publish_discovery(port: int, service: str = "deezer_arl") -> dict:
-    """Das Manifest deklariert 'discovery' nur - veroeffentlicht werden muss die Meldung
+    """Das Manifest deklariert 'discovery' nur - veröffentlicht werden muss die Meldung
     per Supervisor-API, sonst kann die Begleit-Integration nicht automatisch auftauchen."""
     token = os.environ.get("SUPERVISOR_TOKEN")
     if not token:
@@ -98,12 +98,12 @@ async def publish_discovery(port: int, service: str = "deezer_arl") -> dict:
                 ) as resp:
                     body = await resp.text()
             if resp.status < 300:
-                LOG.info("Discovery %s veroeffentlicht: %s:%s ueber %s", service, payload["config"]["host"], port, base)
+                LOG.info("Discovery %s veröffentlicht: %s:%s über %s", service, payload["config"]["host"], port, base)
                 return {"ok": True, **payload["config"]}
             last = f"{base}: HTTP {resp.status} {body[:160]}"
         except (aiohttp.ClientError, OSError) as exc:
             last = f"{base}: {exc}"
-    LOG.warning("Discovery nicht veroeffentlicht (%s)", last)
+    LOG.warning("Discovery nicht veröffentlicht (%s)", last)
     return {"ok": False, "reason": last}
 
 
@@ -114,8 +114,8 @@ async def restart_core_if_needed(result: dict) -> bool:
     token = os.environ.get("SUPERVISOR_TOKEN")
     if not token:
         LOG.warning(
-            "SUPERVISOR_TOKEN fehlt im Environment - laeuft der Dienst ohne "
-            "with-contenv-Shebang? Core-Neustart bitte manuell ausloesen."
+            "SUPERVISOR_TOKEN fehlt im Environment - läuft der Dienst ohne "
+            "with-contenv-Shebang? Core-Neustart bitte manuell auslösen."
         )
         return False
     last = "kein Supervisor-Endpunkt erreichbar"
@@ -128,11 +128,11 @@ async def restart_core_if_needed(result: dict) -> bool:
                 ) as resp:
                     body = await resp.text()
             if resp.status < 300:
-                LOG.info("Core-Neustart angefordert ueber %s: HTTP %s", base, resp.status)
+                LOG.info("Core-Neustart angefordert über %s: HTTP %s", base, resp.status)
                 store.write_state(core_restart_needed=False, core_restart_requested=store._now())
                 return True
             last = f"{base}: HTTP {resp.status} {body[:120]}"
         except (aiohttp.ClientError, OSError) as exc:
             last = f"{base}: {exc}"
-    LOG.warning("Core-Neustart nicht moeglich (%s) - HA Core bitte manuell neu starten", last)
+    LOG.warning("Core-Neustart nicht möglich (%s) - HA Core bitte manuell neu starten", last)
     return False

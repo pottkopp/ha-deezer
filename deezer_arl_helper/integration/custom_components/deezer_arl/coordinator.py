@@ -29,12 +29,12 @@ class ArlCoordinator(DataUpdateCoordinator[dict]):
         try:
             async with session.get(f"{self.base_url}/api/state", headers=self._headers) as resp:
                 if resp.status == 401:
-                    raise UpdateFailed("Token abgelehnt - API-Token des Add-ons pruefen")
+                    raise UpdateFailed("Token abgelehnt - API-Token des Add-ons prüfen")
                 if resp.status != 200:
                     raise UpdateFailed(f"HTTP {resp.status}")
                 data = await resp.json()
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
-            raise UpdateFailed("Helper nicht erreichbar (laeuft das Add-on?)") from err
+            raise UpdateFailed("Helper nicht erreichbar (läuft das Add-on?)") from err
         if not data.get("helper_alive"):
             raise UpdateFailed("Helper antwortet nicht")
         return data

@@ -69,8 +69,8 @@ class CDP:
             raise CDPError(f"JS: {res['exceptionDetails'].get('text')}")
         result = res.get("result", {})
         if "value" not in result:
-            # faengt klassische Fehler wie "Ausdruck war ein nicht aufgerufener
-            # Arrow-Function" oder blockierte Ausfuehrungen (CSP)
+            # fängt klassische Fehler wie "Ausdruck war ein nicht aufgerufener
+            # Arrow-Function" oder blockierte Ausführungen (CSP)
             raise CDPError(f"JS ohne Wert: type={result.get('type')} subtype={result.get('subtype')}")
         return result["value"]
 

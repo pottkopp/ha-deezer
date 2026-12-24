@@ -1,6 +1,6 @@
 # Supervisor erkennt dieses Verzeichnis als Add-on-Repository.
 # In HA: Einstellungen -> Systemeinstellungen -> Add-ons -> Add-on-Store ->
-#   "Add-on-Quellen" -> Repository-URL (Git) hinzufuegen.
+#   "Add-on-Quellen" -> Repository-URL (Git) hinzufügen.
 url: https://github.com/pottkopp/ha-deezer
 name: Eigenes Add-on-Repository (Deezer ARL Helper)
 maintainer: pottkopp

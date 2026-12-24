@@ -1,4 +1,4 @@
-"""Die 'eine Taste druecken'-Aktionen."""
+"""Die 'eine Taste drücken'-Aktionen."""
 import logging
 
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
@@ -8,7 +8,7 @@ from .entity import ArlEntity
 LOGGER = logging.getLogger(__name__)
 
 DESCRIPTIONS: tuple[tuple[ButtonEntityDescription, str], ...] = (
-    (ButtonEntityDescription(key="check", translation_key="check", name="ARL jetzt pruefen"), "/api/check"),
+    (ButtonEntityDescription(key="check", translation_key="check", name="ARL jetzt prüfen"), "/api/check"),
     (ButtonEntityDescription(key="renew", translation_key="renew", name="ARL jetzt erneuern"), "/api/renew"),
 )
 

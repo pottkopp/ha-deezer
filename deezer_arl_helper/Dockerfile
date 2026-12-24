@@ -34,5 +34,5 @@ COPY finish.sh /etc/services.d/deezer_arl/finish
 RUN chmod 755 /etc/services.d/deezer_arl/run /etc/services.d/deezer_arl/finish
 
 # Absichtlich KEIN CMD: das Basis-Image setzt ENTRYPOINT ["/init"]. Ein CMD ["/init"]
-# waere ein Argument davon (/init /init) - das zweite /init ist nicht PID 1 und der
+# wäre ein Argument davon (/init /init) – das zweite /init ist nicht PID 1 und der
 # Container stirbt mit "s6-overlay-suexec: fatal: can only run as pid 1".

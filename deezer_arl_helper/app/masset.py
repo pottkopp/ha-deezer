@@ -1,14 +1,14 @@
-"""Minimaler Music-Assistant-WebSocket-Client (eigener, abhaengigkeitsfreier Kern).
+"""Minimaler Music-Assistant-WebSocket-Client (eigener, abhängigkeitsfreier Kern).
 
 Protokoll wie in der MA-Doku:
   ws://<host>:8095/api/ws?authorization=bearer <token>
   {"message_type":"command","command":"config/providers/get","args":{},"message_id":1}
-Geraetet auf Serverseite (dev-Stand, verifiziert):
+Verifiziert auf Serverseite (dev-Stand, verifiziert):
   config/providers/save  -> args: provider_domain, values, instance_id
   config/providers/reload-> args: instance_id
   config/providers/get   -> Liste aller Provider-Configs inkl. status
-Wichtig: save mit Teil-Update laesst andere Werte (z.B. family_profile) erhalten, und
-_update_provider_config laedt die Quelle nach dem Speichern automatisch neu.
+Wichtig: save mit Teil-Update lässt andere Werte (z.B. family_profile) erhalten, und
+_update_provider_config lädt die Quelle nach dem Speichern automatisch neu.
 """
 import asyncio
 import json
@@ -97,14 +97,14 @@ class MAClient:
         )
         return await asyncio.wait_for(fut, timeout=self.timeout)
 
-    # --- Domaene ----------------------------------------------------------------
+    # --- Domäne ----------------------------------------------------------------
     async def providers(self) -> list[dict]:
         result = await self.command("config/providers/get")
         return list(result or [])
 
     async def find_deezer_instances(self, wanted: str | None = None) -> list[dict]:
-        """Ohne explizite Instanz: die Deezer-Instanz(en) aufloesen. multi_instance ist
-        bei MA moeglich, aber nicht empfohlen - mehrere Treffer muessen quittiert werden."""
+        """Ohne explizite Instanz: die Deezer-Instanz(en) auflösen. multi_instance ist
+        bei MA möglich, aber nicht empfohlen - mehrere Treffer müssen quittiert werden."""
         all_providers = await self.providers()
         matches = [p for p in all_providers if p.get("domain") == "deezer"]
         if wanted:
@@ -119,7 +119,7 @@ class MAClient:
         try:
             await self.command("config/providers/reload", {"instance_id": instance_id})
         except MAError as exc:
-            LOG.warning("reload nach save fehlgeschlagen (save laedt normalerweise selbst): %s", exc)
+            LOG.warning("reload nach save fehlgeschlagen (save lädt normalerweise selbst): %s", exc)
         await asyncio.sleep(3)
         fresh = await self.providers()
         match = next((p for p in fresh if (p.get("id") or p.get("instance_id")) == instance_id), {})

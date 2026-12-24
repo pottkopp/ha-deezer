@@ -16,21 +16,21 @@
   },
   "entity": {
     "binary_sensor": {
-      "arl_ok": { "name": "ARL gueltig" },
+      "arl_ok": { "name": "ARL gültig" },
       "arl_expired_or_missing": { "name": "ARL abgelaufen oder fehlend" },
-      "arl_expires_soon": { "name": "ARL laeuft bald ab" },
-      "relogin_needed": { "name": "Deezer-Login noetig" },
-      "push_pending": { "name": "ARL wartet auf Uebernahme in MA" }
+      "arl_expires_soon": { "name": "ARL läuft bald ab" },
+      "relogin_needed": { "name": "Deezer-Login nötig" },
+      "push_pending": { "name": "ARL wartet auf Übernahme in MA" }
     },
     "sensor": {
       "days_left": { "name": "ARL Restlaufzeit" },
-      "expires": { "name": "ARL laeuft ab" },
+      "expires": { "name": "ARL läuft ab" },
       "ma_status": { "name": "MA-Quellenstatus" },
       "arl_code": { "name": "Deezer-Fehlercode" },
       "arl_hash": { "name": "ARL-Fingerprint" }
     },
     "button": {
-      "check": { "name": "ARL jetzt pruefen" },
+      "check": { "name": "ARL jetzt prüfen" },
       "renew": { "name": "ARL jetzt erneuern" }
     }
   }

@@ -1,4 +1,4 @@
-"""Die Flag-Entitaeten - darauf baust du deine Automationen auf."""
+"""Die Flag-Entitäten - darauf baust du deine Automationen auf."""
 from collections.abc import Callable
 
 from homeassistant.components.binary_sensor import BinarySensorEntity, BinarySensorEntityDescription
@@ -7,17 +7,17 @@ from .entity import ArlEntity
 
 
 def _flag(key: str, name: str, **kw) -> BinarySensorEntityDescription:
-    # bewusst kein value_fn: nicht jede HA-Version kennt das Feld fuer BinarySensoren
+    # bewusst kein value_fn: nicht jede HA-Version kennt das Feld für BinarySensoren
     return BinarySensorEntityDescription(key=key, translation_key=key, name=name, **kw)
 
 
 DESCRIPTIONS: tuple[BinarySensorEntityDescription, ...] = (
     # HAUPT-SIGNAL: True = alles in Ordnung, False = Handeln erforderlich
-    _flag("arl_ok", "ARL gueltig", device_class="running"),
+    _flag("arl_ok", "ARL gültig", device_class="running"),
     _flag("arl_expired_or_missing", "ARL abgelaufen oder fehlend", device_class="problem"),
-    _flag("arl_expires_soon", "ARL laeuft bald ab", device_class="problem"),
-    _flag("relogin_needed", "Deezer-Login noetig", device_class="problem"),
-    _flag("push_pending", "ARL wartet auf Uebernahme in MA", device_class="problem"),
+    _flag("arl_expires_soon", "ARL läuft bald ab", device_class="problem"),
+    _flag("relogin_needed", "Deezer-Login nötig", device_class="problem"),
+    _flag("push_pending", "ARL wartet auf Übernahme in MA", device_class="problem"),
 )
 
 

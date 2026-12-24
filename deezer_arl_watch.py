@@ -31,7 +31,7 @@ def snap(ctx, page):
             "valid": bool(p["userId"]), "code": p["code"]}
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--headed", action="store_true", help="mit Fenster; falls Logout noetig ist")
+ap.add_argument("--headed", action="store_true", help="mit Fenster; falls Logout nötig ist")
 args = ap.parse_args()
 
 with sync_playwright() as pw:
@@ -50,7 +50,7 @@ with sync_playwright() as pw:
     row = {"ts": datetime.now(timezone.utc).isoformat(), "beim_besuch": s1, "nach_reload": s2}
     if s1["present"] and s2["present"]:
         row["rotiert"] = s1["hash"] != s2["hash"]
-        row["ablauf_veraendert"] = s1["expires"] != s2["expires"]
+        row["ablauf_verändert"] = s1["expires"] != s2["expires"]
     print(json.dumps(row, indent=1, ensure_ascii=False))
     with open(LOG, "a") as fh:
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
