@@ -178,13 +178,10 @@ async def ma_arl_check() -> dict:
             status = entry.get("status")
             err_key, err_reason = _flatten_error(entry.get("last_error"))
             probe = None
-            why = None
-            try:
-                value = await ma.get_arl_value(instance_id)
-            except masset.MAError as exc:
-                value, why = None, f"ARL nicht aus der API lesbar: {exc}"
-            if value == "this_value_is_encrypted":
-                value, why = None, "MA verschlüsselt den Wert über die API"
+            lookup = await ma.get_arl_value(instance_id)
+            value, why = lookup["value"], lookup["why"]
+            if not lookup["readable"]:
+                why = f"ARL in MA nicht auslesbar: {why}"
             if value:
                 probe = await probe_arl(value)
             store.write_state(

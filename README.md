@@ -132,8 +132,13 @@ Nur wenn dieser Flow nicht existiert (ältere MA-Version), fällt der Helper auf
 `ma_push_weg` und `ma_push_schritte`.
 
 Eine eigene Validierung des in MA gespeicherten ARLs ist über die API nicht möglich.
-Falls eine MA-Version den Wert doch liefert, prüft der Helper ihn trotzdem gegen
-Deezer (`deezer_userAutolog`) — dann meldet es `ma_arl_invalid`.
+Der Helper fragt `config/providers/get_value` trotzdem – mit `default: ""`, weil MA
+einen fehlenden Schlüssel sonst als KeyError und damit als **HTTP 500 „Internal
+server error"** zurückgibt (die 500 ist also MA's Antwort auf „Schlüssel nicht
+gefunden", kein Defekt des Helper). Falls eine MA-Version den Wert doch liefert,
+prüft der Helper ihn gegen Deezer (`deezer_userAutolog`) und meldet
+`ma_arl_invalid`; ein verschlüsselte Wert käme nur als Platzhalter
+`this_value_is_encrypted` zurück und wird als „nicht auslesbar" geführt.
 
 | Sensor | löst aus bei |
 | --- | --- |

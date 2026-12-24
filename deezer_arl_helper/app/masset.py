@@ -24,7 +24,25 @@ import uuid
 import aiohttp
 
 LOG = logging.getLogger("ma")
+# MA-Modellkonstante für verschlüsselte Werte (music_assistant_models.constants)
+SECURE_PLACEHOLDER = "this_value_is_encrypted"
 DEFAULT_MA_URL = "http://localhost:8095"
+
+
+def _compact(text: str) -> str:
+    """MA-Fehlerkörper auf eine lesbare Zeile kürzen (details-Feld bevorzugen)."""
+    body = text.strip()
+    start = body.find("{")
+    if start >= 0:
+        try:
+            data = json.loads(body[start:])
+            details = data.get("details") or data.get("message")
+            if details:
+                code = data.get("error_code")
+                return f"{details}" + (f" (error_code {code})" if code not in (None, 999) else "")
+        except ValueError:
+            pass
+    return body[:160]
 
 
 class MAError(RuntimeError):
@@ -246,13 +264,28 @@ class MAClient:
             matches = [p for p in matches if p.get("instance_id") == wanted]
         return matches
 
-    async def get_arl_value(self, instance_id: str, key: str = "arl_token") -> str | None:
-        """Den in MA hinterlegten ARL abrufen. Bewusst ohne Logausgabe des Werts."""
-        result = await self.command("config/providers/get_value",
-                                    {"instance_id": instance_id, "key": key})
+    async def get_arl_value(self, instance_id: str, key: str = "arl_token") -> dict:
+        """Nachsehen, was MA über den ARL preisgibt - bewusst ohne Logausgabe des Werts.
+
+        Der Schlüssel wird als leerer Default abgefragt: wirft MA einen KeyError
+        (arl_token liegt in setup_data, nicht in den Config-Werten), antwortet der
+        Endpunkt mit HTTP 500 - das ist kein Defekt hier, sondern MA's Antwort auf
+        "Schlüssel nicht gefunden". Mit default="" liefert dasselbe Kommando ""."""
+        args = {"instance_id": instance_id, "key": key, "default": ""}
+        try:
+            result = await self.command("config/providers/get_value", args)
+        except MAError as exc:
+            return {"readable": False, "value": None, "why": _compact(str(exc))}
         if isinstance(result, dict):
             result = result.get("result")
-        return result if isinstance(result, str) and result else None
+        if result == SECURE_PLACEHOLDER:
+            return {"readable": False, "value": None,
+                    "why": "MA verschlüsselt den Wert und gibt nur den Platzhalter zurück"}
+        if not result:
+            return {"readable": False, "value": None,
+                    "why": f"MA führt {key} nicht in den Config-Werten "
+                           "(der Deezer-ARL liegt in setup_data, das nie über die API geliefert wird)"}
+        return {"readable": True, "value": str(result), "why": None}
 
     async def push_arl(self, instance_id: str, arl: str) -> dict:
         """Neuen ARL in MA hinterlegen.
