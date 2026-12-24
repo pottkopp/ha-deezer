@@ -20,6 +20,7 @@ class ArlConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         self._url: str | None = None
+        self._token: str = ""
 
     async def async_step_user(self, user_input=None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -31,9 +32,10 @@ class ArlConfigFlow(ConfigFlow, domain=DOMAIN):
 
     @callback
     async def async_step_hassio(self, discovery_info: HassioServiceInfo) -> ConfigFlowResult:
-        """Das Add-on meldet sich mit discovery: [deezer_arl] -> Host/Port sind bekannt,
-        nur das API-Token kann der Supervisor nicht mitliefern."""
-        self._url = f"http://{discovery_info.config.get('host')}:{discovery_info.config.get('port', 8099)}"
+        """Das Add-on meldet Host, Port und sein API-Token über die Discovery."""
+        cfg = discovery_info.config or {}
+        self._url = f"http://{cfg.get('host')}:{cfg.get('port', 8099)}"
+        self._token = str(cfg.get("token") or "")
         await self.async_set_unique_id("deezer_arl_helper")
         self._abort_if_unique_id_configured()
         return await self.async_step_hassio_confirm()
@@ -46,6 +48,6 @@ class ArlConfigFlow(ConfigFlow, domain=DOMAIN):
             )
         return self.async_show_form(
             step_id="hassio_confirm",
-            data_schema=vol.Schema({vol.Required(CONF_TOKEN): cv.string}),
+            data_schema=vol.Schema({vol.Required(CONF_TOKEN, default=self._token): cv.string}),
             description_placeholders={"url": self._url or "-"},
         )

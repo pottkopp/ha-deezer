@@ -76,7 +76,7 @@ def sync_integration(enabled: bool) -> dict:
     return {"ok": True, "action": "kopiert", "version": src_v, "restart_needed": True}
 
 
-async def publish_discovery(port: int, service: str = "deezer_arl") -> dict:
+async def publish_discovery(port: int, token: str = "", service: str = "deezer_arl") -> dict:
     """Das Manifest deklariert 'discovery' nur - veröffentlicht werden muss die Meldung
     per Supervisor-API, sonst kann die Begleit-Integration nicht automatisch auftauchen."""
     token = os.environ.get("SUPERVISOR_TOKEN")
@@ -85,7 +85,9 @@ async def publish_discovery(port: int, service: str = "deezer_arl") -> dict:
     payload = {
         "addon": os.environ.get("HOSTNAME", "deezer_arl_helper"),
         "enabled": True,
-        "config": {"host": _local_ip(), "port": port},
+        # Das API-Token liegt bereits im Add-on-Log; ueber die Discovery erspart es
+        # das manuelle Abtippen im Config-Flow der Begleit-Integration.
+        "config": {"host": _local_ip(), "port": port, "token": token},
     }
     last = "kein Supervisor-Endpunkt"
     for base in SUPERVISOR_BASES:
@@ -99,7 +101,7 @@ async def publish_discovery(port: int, service: str = "deezer_arl") -> dict:
                     body = await resp.text()
             if resp.status < 300:
                 LOG.info("Discovery %s veröffentlicht: %s:%s über %s", service, payload["config"]["host"], port, base)
-                return {"ok": True, **payload["config"]}
+                return {"ok": True, "host": payload["config"]["host"], "port": port}
             last = f"{base}: HTTP {resp.status} {body[:160]}"
         except (aiohttp.ClientError, OSError) as exc:
             last = f"{base}: {exc}"

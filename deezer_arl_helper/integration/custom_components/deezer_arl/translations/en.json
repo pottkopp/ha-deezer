@@ -11,7 +11,7 @@
       },
       "hassio_confirm": {
         "title": "Deezer ARL Helper gefunden",
-        "description": "Add-on erreichbar unter {url}. Bitte API-Token aus dem Add-on-Log eintragen."
+        "description": "Add-on erreichbar unter {url}. Das API-Token wurde vom Add-on mitgeliefert und ist vorgetragen - bitte bestätigen."
       }
     },
     "abort": {

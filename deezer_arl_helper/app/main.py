@@ -301,8 +301,10 @@ async def main():
     site = web.TCPSite(runner, "0.0.0.0", PORT)
     await site.start()
     LOG.info("Deezer ARL Helper läuft auf Port %d", PORT)
+    # Einmal pro Start, damit das Token auch nach einem Update auffindbar bleibt
+    LOG.info("API-Token für die Begleit-Integration: %s", api_token())
     # 2) Discovery melden, damit die Begleit-Integration automatisch auftaucht
-    LOG.info("Discovery: %s", await bootstrap.publish_discovery(PORT))
+    LOG.info("Discovery: %s", await bootstrap.publish_discovery(PORT, token=api_token()))
     # 3) erst nach dem Hochfahren neu starten, sonst startet sich Core permanent selbst
     asyncio.create_task(
         bootstrap.restart_core_if_needed(boot, enabled=bool(opts.get("auto_restart_core", True)))
