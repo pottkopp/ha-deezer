@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import shutil
+import socket
 from pathlib import Path
 
 import aiohttp
@@ -35,6 +36,17 @@ def _ha_config_dir() -> Path:
 DST_DIR = _ha_config_dir() / "custom_components/deezer_arl"
 # Neuere Supervisor heissen 'supervisor', 'hassio' ist der Altname - beide probieren.
 SUPERVISOR_BASES = [b for b in (os.environ.get("SUPERVISOR_API"), "http://supervisor", "http://hassio") if b]
+
+
+def _local_ip() -> str:
+    """Adresse, die HA Core erreichen kann: bei host_network ist das die Host-IP.
+    Der UDP-Connect versendet kein Paket, er fragt nur das Routing ab."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("8.8.8.8", 53))
+            return sock.getsockname()[0]
+    except OSError:
+        return "localhost"
 
 
 def _version(path: Path) -> str | None:
@@ -64,13 +76,47 @@ def sync_integration(enabled: bool) -> dict:
     return {"ok": True, "action": "kopiert", "version": src_v, "restart_needed": True}
 
 
+async def publish_discovery(port: int, service: str = "deezer_arl") -> dict:
+    """Das Manifest deklariert 'discovery' nur - veroeffentlicht werden muss die Meldung
+    per Supervisor-API, sonst kann die Begleit-Integration nicht automatisch auftauchen."""
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        return {"ok": False, "reason": "SUPERVISOR_TOKEN fehlt"}
+    payload = {
+        "addon": os.environ.get("HOSTNAME", "deezer_arl_helper"),
+        "enabled": True,
+        "config": {"host": _local_ip(), "port": port},
+    }
+    last = "kein Supervisor-Endpunkt"
+    for base in SUPERVISOR_BASES:
+        try:
+            async with aiohttp.ClientSession() as http:
+                async with http.post(
+                    f"{base}/discovery/{service}/set",
+                    headers={"Authorization": f"Bearer {token}"},
+                    json=payload,
+                ) as resp:
+                    body = await resp.text()
+            if resp.status < 300:
+                LOG.info("Discovery %s veroeffentlicht: %s:%s ueber %s", service, payload["config"]["host"], port, base)
+                return {"ok": True, **payload["config"]}
+            last = f"{base}: HTTP {resp.status} {body[:160]}"
+        except (aiohttp.ClientError, OSError) as exc:
+            last = f"{base}: {exc}"
+    LOG.warning("Discovery nicht veroeffentlicht (%s)", last)
+    return {"ok": False, "reason": last}
+
+
 async def restart_core_if_needed(result: dict) -> bool:
     """Core-Neustart nur nach echtem Update - damit es keine Endlosschleife gibt."""
     if not result.get("restart_needed"):
         return False
     token = os.environ.get("SUPERVISOR_TOKEN")
     if not token:
-        LOG.warning("SUPERVISOR_TOKEN fehlt: Core-Neustart bitte manuell ausloesen")
+        LOG.warning(
+            "SUPERVISOR_TOKEN fehlt im Environment - laeuft der Dienst ohne "
+            "with-contenv-Shebang? Core-Neustart bitte manuell ausloesen."
+        )
         return False
     last = "kein Supervisor-Endpunkt erreichbar"
     for base in SUPERVISOR_BASES:
