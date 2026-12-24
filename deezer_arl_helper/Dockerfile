@@ -30,6 +30,9 @@ COPY app/ /opt/helper/
 # /config/custom_components gespiegelt (map: config:rw).
 COPY integration/ /opt/helper/integration/
 COPY run.sh /etc/services.d/deezer_arl/run
-RUN chmod 755 /etc/services.d/deezer_arl/run
+COPY finish.sh /etc/services.d/deezer_arl/finish
+RUN chmod 755 /etc/services.d/deezer_arl/run /etc/services.d/deezer_arl/finish
 
-CMD ["/init"]
+# Absichtlich KEIN CMD: das Basis-Image setzt ENTRYPOINT ["/init"]. Ein CMD ["/init"]
+# waere ein Argument davon (/init /init) - das zweite /init ist nicht PID 1 und der
+# Container stirbt mit "s6-overlay-suexec: fatal: can only run as pid 1".
