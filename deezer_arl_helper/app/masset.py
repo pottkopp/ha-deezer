@@ -24,6 +24,7 @@ import uuid
 import aiohttp
 
 LOG = logging.getLogger("ma")
+DEFAULT_MA_URL = "http://localhost:8095"
 
 
 class MAError(RuntimeError):
@@ -55,6 +56,11 @@ class MAClient:
     # --- Verbindung aufbauen ---------------------------------------------------
     async def connect(self):
         """HTTP versuchen, bei einem 404 auf WebSocket umsteigen."""
+        if not self.base_url.startswith(("http://", "https://")):
+            raise MAError(
+                f"ma_url ist ungültig (wert: {self.base_url!r}). Erwartet wird eine Adresse "
+                f"wie {DEFAULT_MA_URL}."
+            )
         try:
             await self._http_call("config/providers/get", {})
             self.mode = "http"

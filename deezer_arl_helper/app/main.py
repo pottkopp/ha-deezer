@@ -24,6 +24,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 PORT = int(os.environ.get("DEEZER_ARL_PORT", "8099"))
 OPTIONS_FILE = Path("/data/options.json")
 TOKEN_FILE = store.DATA + "/api_token"
+DEFAULT_MA_URL = "http://localhost:8095"   # wie in config.yaml als Option-Default
 
 
 def options() -> dict:
@@ -85,7 +86,7 @@ async def push_to_ma(arl: str, arl_hash: str) -> dict:
     if not token:
         return {"ok": False, "reason": "ma_token fehlt (UI ausfüllen)"}
     try:
-        async with masset.MAClient(str(opts.get("ma_url")), token) as ma:
+        async with masset.MAClient(str(opts.get("ma_url") or DEFAULT_MA_URL), token) as ma:
             matches = await ma.find_deezer_instances(opts.get("deezer_instance") or None)
             if not matches:
                 store.write_state(ma_status="not_found")
@@ -113,7 +114,7 @@ async def ma_test() -> dict:
     """Verbindung zu Music Assistant durchspielen, ohne etwas zu aendern."""
     opts = options()
     token = store.read_secrets().get("ma_token")
-    url = str(opts.get("ma_url"))
+    url = str(opts.get("ma_url") or DEFAULT_MA_URL)
     if not token:
         return {"ok": False, "reason": "ma_token fehlt (UI ausfüllen)", "ma_url": url}
     try:
