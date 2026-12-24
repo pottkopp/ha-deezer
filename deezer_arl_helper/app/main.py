@@ -200,7 +200,7 @@ async def ma_arl_check(deep: bool = False) -> dict:
             if value:
                 probe = await probe_arl(value)
             store.write_state(
-                ma_instance=instance_id, ma_status=status,
+                ma_instance=instance_id, ma_status=status, ma_check_deep=bool(deep),
                 ma_last_error_key=err_key, ma_last_error_reason=err_reason,
                 ma_arl_readable=bool(value), ma_arl_note=why,
                 ma_arl_hash=(hash_arl(value) if value else None),
@@ -391,6 +391,7 @@ def state_payload() -> dict:
         "ma_arl_readable": state.get("ma_arl_readable"),
         "ma_arl_note": state.get("ma_arl_note"),
         "ma_arl_checked_at": state.get("ma_arl_checked_at"),
+        "ma_check_deep": state.get("ma_check_deep"),
         "ma_push_weg": state.get("ma_push_weg"),
         "last_check": state["last_check"],
         "last_renew": state["last_renew"],
@@ -437,8 +438,8 @@ th,td{{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #ddd}}.ok{{co
 </form>
 <form method=post onsubmit="return send(event,'api/ma_token')"><label>MA-Token <input name=ma_token></label><button>Speichern</button></form>
 <form method=post onsubmit="return send(event,'api/ma_test')"><button>MA-Verbindung prüfen</button></form>
-<form method=post onsubmit="return send(event,'api/ma_arl_check')"><button>Deezer-Quelle in MA prüfen</button></form>
-<form method=post onsubmit="return send(event,'api/ma_deep_check')"><button>MA-Quelle neu laden und ARL nachweisen</button> <small> lädt die Quelle in MA kurz neu; Deezer weist den dort gespeicherten ARL dabei neu aus, sein Wert erreicht uns nie</small></form>
+<form method=post onsubmit="return send(event,'api/ma_arl_check')"><button>Token-Status in MA abfragen</button></form>
+<form method=post onsubmit="return send(event,'api/ma_deep_check')"><button>Token in MA neu nachweisen lassen</button> <small> lädt die Quelle in MA kurz neu; Deezer weist den dort gespeicherten ARL dabei neu aus, sein Wert erreicht uns nie</small></form>
 <form onsubmit="return refresh(event)"><button>Status neu laden</button></form>
 <h2>Ergebnis</h2><pre id=out>Noch keine Aktion ausgeführt.</pre>
 <h2>Rohdaten <small>(nach jeder Aktion automatisch neu geladen)</small></h2>

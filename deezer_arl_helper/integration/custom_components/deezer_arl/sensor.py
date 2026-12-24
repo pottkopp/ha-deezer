@@ -30,6 +30,13 @@ DESCRIPTIONS: tuple[SensorEntityDescription, ...] = (
         icon="mdi:music",
     ),
     SensorEntityDescription(
+        key="ma_last_error_key",
+        translation_key="ma_last_error",
+        name="MA-Fehler an der Deezer-Quelle",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        icon="mdi:alert-circle-outline",
+    ),
+    SensorEntityDescription(
         key="arl_code",
         translation_key="arl_code",
         name="Deezer-Fehlercode",
@@ -44,6 +51,22 @@ DESCRIPTIONS: tuple[SensorEntityDescription, ...] = (
         icon="mdi:fingerprint",
     ),
 )
+
+
+def status_attributes(data: dict) -> dict:
+    """Was der letzte Blick auf MA ergeben hat - damit der Token-Status ohne
+    Log lesen kann, wer ins Dashboard schaut."""
+    return {
+        "instanz": data.get("ma_instance"),
+        "letzter_fehler": data.get("ma_last_error_key"),
+        "fehlergrund": data.get("ma_last_error_reason"),
+        "arl_aus_api_lesbar": data.get("ma_arl_readable"),
+        "hinweis": data.get("ma_arl_note"),
+        "tiefgeprueft": data.get("ma_check_deep"),
+        "geprueft_am": data.get("ma_arl_checked_at"),
+        "letzter_push": data.get("last_push"),
+        "push_weg": data.get("ma_push_weg"),
+    }
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -72,4 +95,7 @@ class ArlSensor(ArlEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         data = self.coordinator.data or {}
-        return {"last_check": data.get("last_check"), "state_age_s": data.get("state_age_s")}
+        attrs = {"last_check": data.get("last_check"), "state_age_s": data.get("state_age_s")}
+        if self.entity_description.key in ("ma_status", "ma_last_error_key"):
+            attrs.update(status_attributes(data))
+        return attrs

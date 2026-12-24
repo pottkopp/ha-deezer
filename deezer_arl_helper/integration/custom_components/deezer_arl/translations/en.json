@@ -64,20 +64,23 @@
       },
       "arl_hash": {
         "name": "ARL-Fingerprint"
+      },
+      "ma_last_error": {
+        "name": "Deezer source error reported by Music Assistant"
       }
     },
     "button": {
       "check": {
-        "name": "ARL jetzt prüfen"
+        "name": "Check the ARL now"
       },
       "renew": {
-        "name": "ARL jetzt erneuern"
+        "name": "Renew the ARL now"
       },
       "ma_check": {
-        "name": "Check Deezer source in Music Assistant"
+        "name": "Token-Status in MA abfragen"
       },
       "ma_deep_check": {
-        "name": "Reload the source and re-validate its ARL"
+        "name": "Token in MA neu nachweisen lassen"
       }
     }
   }

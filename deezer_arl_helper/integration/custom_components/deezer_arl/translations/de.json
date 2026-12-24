@@ -64,6 +64,9 @@
       },
       "arl_hash": {
         "name": "ARL-Fingerprint"
+      },
+      "ma_last_error": {
+        "name": "MA-Fehler an der Deezer-Quelle"
       }
     },
     "button": {
@@ -74,10 +77,10 @@
         "name": "ARL jetzt erneuern"
       },
       "ma_check": {
-        "name": "Deezer-Quelle in MA prüfen"
+        "name": "Token-Status in MA abfragen"
       },
       "ma_deep_check": {
-        "name": "MA-Quelle neu laden und ARL nachweisen"
+        "name": "Token in MA neu nachweisen lassen"
       }
     }
   }

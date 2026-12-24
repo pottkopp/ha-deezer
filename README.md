@@ -153,6 +153,18 @@ prüft der Helper ihn gegen Deezer (`deezer_userAutolog`) und meldet
 | Sensor | löst aus bei |
 | --- | --- |
 | `binary_sensor.deezer_arl_helper_deezer_quelle_in_ma_gestort` | MA-Status ≠ `loaded` **oder** `last_error` gesetzt (z. B. `arl_rejected`) |
+
+Sichtbar macht das die Begleit-Integration ohne Log:
+
+| Entität | Inhalt |
+| --- | --- |
+| `button.deezer_arl_helper_token_status_in_ma_abfragen` | flacher Blick auf MA (kein Reload) |
+| `button.deezer_arl_helper_token_in_ma_neu_nachweisen_lassen` | Reload der Quelle, Deezer weist den MA-ARL neu aus |
+| `sensor.deezer_arl_helper_ma_quellenstatus` | `loaded` / `unloaded` … mit Attributen `letzter_fehler`, `fehlergrund`, `geprueft_am`, `tiefgeprueft`, `push_weg` |
+| `sensor.deezer_arl_helper_ma_fehler_an_der_deezer_quelle` | MA's Fehlerkennung, z. B. `arl_rejected` |
+
+(Die Entitätsnamen entstehen aus den deutschen Anzeigenamen; falls HA sie anders
+transliteriert, hilft die Geräteansicht unter „Deezer ARL Helper".)
 | `binary_sensor.deezer_arl_helper_arl_in_ma_von_deezer_abgelehnt` | nur wenn der MA-ARL aus der API lesbar war und Deezer ihn ablehnt |
 
 ## Neuladen statt Core-Neustart

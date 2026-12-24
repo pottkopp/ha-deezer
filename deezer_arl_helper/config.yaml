@@ -1,5 +1,5 @@
 name: Deezer ARL Helper
-version: 0.1.21
+version: 0.1.22
 slug: deezer_arl_helper
 description: >
   Hält den Deezer-ARL-Token für Music Assistant frisch: persistentes Browserprofil,
