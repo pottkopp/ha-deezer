@@ -1,5 +1,5 @@
 name: Deezer ARL Helper
-version: 0.1.5
+version: 0.1.6
 slug: deezer_arl_helper
 description: >
   Hält den Deezer-ARL-Token für Music Assistant frisch: persistentes Browserprofil,
@@ -51,6 +51,9 @@ options:
   warn_days: 21
   check_interval_days: 5
   install_integration: true
+  # false = das Add-on verlangt keinen HA-Core-Neustart, sondern setzt nur
+  # das Flag restart_pending - den Neustart löst man dann selbst aus.
+  auto_restart_core: true
 schema:
   ma_url: str
   deezer_instance: str?
@@ -58,3 +61,4 @@ schema:
   warn_days: int
   check_interval_days: int
   install_integration: bool
+  auto_restart_core: bool

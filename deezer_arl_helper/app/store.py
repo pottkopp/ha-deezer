@@ -112,6 +112,8 @@ def derive_flags(state: dict, warn_days: int) -> dict:
         "arl_expires_soon": bool(expiring),
         "relogin_needed": state.get("profile_logged_in") is False,
         "push_pending": bool(state.get("arl_hash")) and state.get("arl_hash") != state.get("last_pushed_hash"),
+        # steht nur auf True, wenn ein Integrations-Update ansteht und auto_restart_core=false ist
+        "restart_pending": bool(state.get("core_restart_needed")),
     }
 
 

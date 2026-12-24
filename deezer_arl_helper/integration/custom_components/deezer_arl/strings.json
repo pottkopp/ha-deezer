@@ -20,7 +20,8 @@
       "arl_expired_or_missing": { "name": "ARL abgelaufen oder fehlend" },
       "arl_expires_soon": { "name": "ARL läuft bald ab" },
       "relogin_needed": { "name": "Deezer-Login nötig" },
-      "push_pending": { "name": "ARL wartet auf Übernahme in MA" }
+      "push_pending": { "name": "ARL wartet auf Übernahme in MA" },
+      "restart_pending": { "name": "HA-Neustart nötig" }
     },
     "sensor": {
       "days_left": { "name": "ARL Restlaufzeit" },

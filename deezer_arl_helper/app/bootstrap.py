@@ -107,9 +107,12 @@ async def publish_discovery(port: int, service: str = "deezer_arl") -> dict:
     return {"ok": False, "reason": last}
 
 
-async def restart_core_if_needed(result: dict) -> bool:
+async def restart_core_if_needed(result: dict, enabled: bool = True) -> bool:
     """Core-Neustart nur nach echtem Update - damit es keine Endlosschleife gibt."""
     if not result.get("restart_needed"):
+        return False
+    if not enabled:
+        LOG.info("auto_restart_core=false: Neustart nicht angefordert - restart_pending bleibt als Flag sichtbar")
         return False
     token = os.environ.get("SUPERVISOR_TOKEN")
     if not token:

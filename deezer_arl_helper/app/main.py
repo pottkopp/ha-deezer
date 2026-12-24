@@ -196,6 +196,8 @@ async def api_state(request: web.Request):
         "last_renew": state["last_renew"],
         "last_push": state["last_push"],
         "last_error": state["last_error"],
+        "core_restart_needed": bool(state.get("core_restart_needed")),
+        "integration_version": state.get("integration_version"),
         "state_age_s": state.get("state_age_s"),
         **flags,
     }
@@ -228,6 +230,20 @@ async def api_ma_token(request: web.Request):
     data = await request.json()
     store.write_secrets(ma_token=data.get("ma_token") or None)
     return web.json_response({"ok": True})
+
+
+async def api_restart_ack(request: web.Request):
+    """Die Integration meldet ihre geladene Version. Nur wenn sie zur Version im Image
+    passt, war der Neustart wirklich - sonst wuerde ein wartendes Flag zu frueh loeschen."""
+    if not _authorized(request):
+        return web.json_response({"error": "unauthorized"}, status=401)
+    data = await request.json()
+    expected = bootstrap._version(bootstrap.SRC_DIR)
+    if data.get("integration_version") != expected:
+        return web.json_response({"ok": False, "expected": expected,
+                                  "got": data.get("integration_version")})
+    store.write_state(core_restart_needed=False, core_restart_ack_at=store._now())
+    return web.json_response({"ok": True, "version": expected})
 
 
 async def ui(request: web.Request):
@@ -279,6 +295,7 @@ async def main():
     app.router.add_post("/api/check", api_check)
     app.router.add_post("/api/renew", api_renew)
     app.router.add_post("/api/ma_token", api_ma_token)
+    app.router.add_post("/api/restart_ack", api_restart_ack)
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", PORT)
@@ -287,7 +304,9 @@ async def main():
     # 2) Discovery melden, damit die Begleit-Integration automatisch auftaucht
     LOG.info("Discovery: %s", await bootstrap.publish_discovery(PORT))
     # 3) erst nach dem Hochfahren neu starten, sonst startet sich Core permanent selbst
-    asyncio.create_task(bootstrap.restart_core_if_needed(boot))
+    asyncio.create_task(
+        bootstrap.restart_core_if_needed(boot, enabled=bool(opts.get("auto_restart_core", True)))
+    )
     asyncio.create_task(scheduler())
     while True:
         await asyncio.sleep(3600)

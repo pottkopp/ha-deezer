@@ -60,6 +60,7 @@ deezer_arl_helper/
 | `warn_days` | 21 | ab so vielen Resttagen gilt `arl_expires_soon` |
 | `check_interval_days` | 5 | Rhythmus des Profil-Besuchs |
 | `install_integration` | true | Integration selbst in /config ablegen |
+| `auto_restart_core` | true | Nach einem Integrations-Update selbst HA Core neu starten; `false` setzt nur das Flag `restart_pending` |
 
 ## Entitäten
 

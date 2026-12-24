@@ -37,6 +37,9 @@
       },
       "push_pending": {
         "name": "ARL wartet auf Übernahme in MA"
+      },
+      "restart_pending": {
+        "name": "HA-Neustart nötig"
       }
     },
     "sensor": {
