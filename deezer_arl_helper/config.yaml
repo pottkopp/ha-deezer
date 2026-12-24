@@ -5,7 +5,7 @@ description: >
   Haellt den Deezer-ARL-Token fuer Music Assistant frisch: persistentes Browserprofil,
   woechentlicher Besuch von deezer.com (schiebt das Gueltigkeitsfenster), optionale
   automatische Erneuerung, und Sensoren fuer "ARL gaeltig / Tage restlich".
-url: https://github.com/DEIN-REPO/home-assistant-addons
+url: https://github.com/pottkopp/ha-deezer
 arch:
   - amd64
   - aarch64
