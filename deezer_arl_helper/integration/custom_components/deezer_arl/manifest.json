@@ -1,12 +1,14 @@
 {
   "domain": "deezer_arl",
   "name": "Deezer ARL Helper",
-  "codeowners": ["@pottkopp"],
+  "codeowners": [
+    "@pottkopp"
+  ],
   "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/pottkopp/ha-deezer",
   "integration_type": "service",
   "iot_class": "local_polling",
   "requirements": [],
-  "version": "0.1.6"
+  "version": "0.1.7"
 }

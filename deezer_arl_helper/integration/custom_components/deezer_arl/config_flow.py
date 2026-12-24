@@ -1,7 +1,6 @@
-"""Config-Flow: findet das Add-on per Supervisor-Discovery, Token muss einmal eingetragen werden."""
+"""Config-Flow: findet das Add-on per Supervisor-Discovery und übernimmt dessen API-Token."""
 import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
-from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 
@@ -23,14 +22,13 @@ class ArlConfigFlow(ConfigFlow, domain=DOMAIN):
         self._token: str = ""
 
     async def async_step_user(self, user_input=None) -> ConfigFlowResult:
-        errors: dict[str, str] = {}
+        """Manuelles Anlegen, falls die Discovery nicht gelaufen ist."""
         if user_input is not None:
             await self.async_set_unique_id("deezer_arl_helper")
             self._abort_if_unique_id_configured(updates=user_input)
             return self.async_create_entry(title="Deezer ARL Helper", data=user_input)
-        return self.async_show_form(step_id="user", data_schema=STEP_USER_DATA_SCHEMA, errors=errors)
+        return self.async_show_form(step_id="user", data_schema=STEP_USER_DATA_SCHEMA)
 
-    @callback
     async def async_step_hassio(self, discovery_info: HassioServiceInfo) -> ConfigFlowResult:
         """Das Add-on meldet Host, Port und sein API-Token über die Discovery."""
         cfg = discovery_info.config or {}
@@ -41,11 +39,23 @@ class ArlConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_hassio_confirm()
 
     async def async_step_hassio_confirm(self, user_input=None) -> ConfigFlowResult:
+        """Bestätigungsseite - ohne Eingabefeld, wenn das Add-on sein Token mitgeliefert hat."""
         if user_input is not None:
+            token = str(user_input.get(CONF_TOKEN) or self._token)
+            if not token:
+                return self.async_abort(reason="missing_credentials")
             return self.async_create_entry(
                 title="Deezer ARL Helper",
-                data={CONF_URL: self._url, CONF_TOKEN: user_input[CONF_TOKEN]},
+                data={CONF_URL: self._url, CONF_TOKEN: token},
             )
+
+        if self._token:
+            return self.async_show_form(
+                step_id="hassio_confirm",
+                description_placeholders={"url": self._url or "-"},
+            )
+
+        # Fallback für ein Add-on ohne Token in der Discovery (aelter als 0.1.8)
         return self.async_show_form(
             step_id="hassio_confirm",
             data_schema=vol.Schema({vol.Required(CONF_TOKEN, default=self._token): cv.string}),

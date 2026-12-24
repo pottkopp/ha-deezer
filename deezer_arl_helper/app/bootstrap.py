@@ -76,18 +76,21 @@ def sync_integration(enabled: bool) -> dict:
     return {"ok": True, "action": "kopiert", "version": src_v, "restart_needed": True}
 
 
-async def publish_discovery(port: int, token: str = "", service: str = "deezer_arl") -> dict:
+async def publish_discovery(port: int, api_token: str = "", service: str = "deezer_arl") -> dict:
     """Das Manifest deklariert 'discovery' nur - veröffentlicht werden muss die Meldung
-    per Supervisor-API, sonst kann die Begleit-Integration nicht automatisch auftauchen."""
-    token = os.environ.get("SUPERVISOR_TOKEN")
-    if not token:
+    per Supervisor-API, sonst kann die Begleit-Integration nicht automatisch auftauchen.
+
+    Achtung: api_token ist das Token DES HELPERS, sup_token das des Supervisors.
+    Der Supervisor-Token hat Manager-Rechte und darf niemals in der Discovery landen."""
+    sup_token = os.environ.get("SUPERVISOR_TOKEN")
+    if not sup_token:
         return {"ok": False, "reason": "SUPERVISOR_TOKEN fehlt"}
     payload = {
         "addon": os.environ.get("HOSTNAME", "deezer_arl_helper"),
         "enabled": True,
-        # Das API-Token liegt bereits im Add-on-Log; ueber die Discovery erspart es
+        # Das Helper-Token liegt bereits im Add-on-Log; ueber die Discovery erspart es
         # das manuelle Abtippen im Config-Flow der Begleit-Integration.
-        "config": {"host": _local_ip(), "port": port, "token": token},
+        "config": {"host": _local_ip(), "port": port, "token": api_token},
     }
     last = "kein Supervisor-Endpunkt"
     for base in SUPERVISOR_BASES:
@@ -95,7 +98,7 @@ async def publish_discovery(port: int, token: str = "", service: str = "deezer_a
             async with aiohttp.ClientSession() as http:
                 async with http.post(
                     f"{base}/discovery/{service}/set",
-                    headers={"Authorization": f"Bearer {token}"},
+                    headers={"Authorization": f"Bearer {sup_token}"},
                     json=payload,
                 ) as resp:
                     body = await resp.text()

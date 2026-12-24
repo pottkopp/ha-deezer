@@ -11,11 +11,12 @@
       },
       "hassio_confirm": {
         "title": "Deezer ARL Helper gefunden",
-        "description": "Add-on erreichbar unter {url}. Das API-Token wurde vom Add-on mitgeliefert und ist vorgetragen - bitte bestätigen."
+        "description": "Add-on unter {url} erreichbar. Das API-Token wurde vom Add-on übernommen und muss nicht eingetragen werden."
       }
     },
     "abort": {
-      "already_configured": "Der Helper ist bereits eingerichtet."
+      "already_configured": "Der Helper ist bereits eingerichtet.",
+      "missing_credentials": "Das Add-on hat kein API-Token übermittelt. Add-on neu starten und erneut versuchen."
     },
     "error": {
       "unknown": "Verbindung fehlgeschlagen."
