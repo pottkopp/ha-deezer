@@ -122,15 +122,20 @@ async def ma_test() -> dict:
             matches = await ma.find_deezer_instances(opts.get("deezer_instance") or None)
             found = [{"instance_id": m.get("id") or m.get("instance_id"),
                       "status": m.get("status"), "last_error": m.get("last_error")} for m in matches]
-            store.write_state(ma_test_at=store._now(), last_error=None)
+            store.write_state(ma_test_at=store._now(), ma_test_ok=True, last_error=None)
             if not matches:
+                # nicht gefunden ist kein Verbindungsfehler - Status getrennt markieren
+                store.write_state(ma_status="not_found", ma_instance=None)
                 return {"ok": False, "ma_url": url, "transport": ma.mode,
                         "reason": "MA erreichbar, aber keine Deezer-Instanz gefunden",
                         "provider": [m.get("domain") for m in await ma.providers()][:20]}
+            first = matches[0]
+            store.write_state(ma_instance=first.get("id") or first.get("instance_id"),
+                              ma_status=first.get("status"))
             return {"ok": True, "ma_url": url, "transport": ma.mode, "instances": found}
     except Exception as exc:  # noqa: BLE001
         LOG.exception("MA-Test fehlgeschlagen")
-        store.write_state(ma_status="error", last_error=f"ma_test: {exc}")
+        store.write_state(ma_status="error", ma_test_ok=False, last_error=f"ma_test: {exc}")
         return {"ok": False, "ma_url": url, "reason": str(exc)}
 
 
@@ -315,7 +320,9 @@ th,td{{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #ddd}}.ok{{co
   <label><input type=checkbox name=persist> Zugangsdaten im Add-on speichern</label>
   <button type=submit>Jetzt erneuern</button>
 </form>
-<form method=post onsubmit="return send(event,'api/check')"><button>Jetzt prüfen</button></form>
+<form method=post onsubmit="return send(event,'api/check')">
+  <button>Jetzt prüfen und an MA übergeben</button> <small> startet kurz Chromium, kann 30–60 s dauern</small>
+</form>
 <form method=post onsubmit="return send(event,'api/ma_token')"><label>MA-Token <input name=ma_token></label><button>Speichern</button></form>
 <form method=post onsubmit="return send(event,'api/ma_test')"><button>MA-Verbindung prüfen</button></form>
 <form onsubmit="return refresh(event)"><button>Status neu laden</button></form>
