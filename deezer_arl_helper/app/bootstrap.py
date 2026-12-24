@@ -7,6 +7,7 @@ selbst aus, aber nur wenn sich die Version wirklich geändert hat (kein Restart-
 """
 import json
 import logging
+from datetime import datetime, timezone
 import os
 import shutil
 import socket
@@ -35,6 +36,7 @@ def _ha_config_dir() -> Path:
 
 DST_DIR = _ha_config_dir() / "custom_components/deezer_arl"
 # Neuere Supervisor heissen 'supervisor', 'hassio' ist der Altname - beide probieren.
+RESTART_COOLDOWN_S = 1800
 SUPERVISOR_BASES = [b for b in (os.environ.get("SUPERVISOR_API"), "http://supervisor", "http://hassio") if b]
 
 
@@ -62,9 +64,20 @@ def sync_integration(enabled: bool) -> dict:
     if not enabled:
         return {"ok": False, "reason": "install_integration=false (Option)"}
     src_v, dst_v = _version(SRC_DIR), _version(DST_DIR)
+    loaded_v = store.read_state().get("integration_loaded_version")
     if DST_DIR.is_dir() and src_v == dst_v:
-        store.write_state(integration_version=dst_v, core_restart_needed=False)
-        return {"ok": True, "action": "aktuell", "version": dst_v}
+        # Dateien sind aktuell - aber HA lädt neuen Integrations-Code erst nach einem
+        # Core-Neustart. Welche Version WIRKLICH läuft, meldet die Integration selbst
+        # (POST /api/restart_ack). Ohne diese Rückmeldung würde das Flag hier fälschlich
+        # gelöscht und der ausstehende Neustart ginge verloren.
+        pending = loaded_v != src_v
+        store.write_state(integration_version=dst_v, core_restart_needed=pending)
+        if pending:
+            LOG.info(
+                "Integration %s liegt in /config, HA hat aber %s geladen - Core-Neustart steht aus",
+                src_v, loaded_v or "noch keine Version gemeldet",
+            )
+        return {"ok": True, "action": "aktuell", "version": dst_v, "restart_needed": pending}
     try:
         DST_DIR.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(SRC_DIR, DST_DIR, dirs_exist_ok=True)
@@ -119,6 +132,18 @@ async def restart_core_if_needed(result: dict, enabled: bool = True) -> bool:
     if not enabled:
         LOG.info("auto_restart_core=false: Neustart nicht angefordert - restart_pending bleibt als Flag sichtbar")
         return False
+    # Cooling-off: nicht bei jedem Add-on-Start erneut einen Core-Neustart ausloesen,
+    # solange die Integration ihr ack nicht liefert (z.B. weil sie in /config fehlerhaft ist).
+    last_req = store.read_state().get("core_restart_requested")
+    if last_req:
+        try:
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(str(last_req))).total_seconds()
+            if age < RESTART_COOLDOWN_S:
+                LOG.info("Core-Neustart vor %.0f Minuten angefordert - erneut in %.0f Minuten",
+                         age / 60, (RESTART_COOLDOWN_S - age) / 60)
+                return False
+        except ValueError:
+            pass
     token = os.environ.get("SUPERVISOR_TOKEN")
     if not token:
         LOG.warning(

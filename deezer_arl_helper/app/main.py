@@ -198,6 +198,7 @@ async def api_state(request: web.Request):
         "last_error": state["last_error"],
         "core_restart_needed": bool(state.get("core_restart_needed")),
         "integration_version": state.get("integration_version"),
+        "integration_loaded_version": state.get("integration_loaded_version"),
         "state_age_s": state.get("state_age_s"),
         **flags,
     }
@@ -239,9 +240,10 @@ async def api_restart_ack(request: web.Request):
         return web.json_response({"error": "unauthorized"}, status=401)
     data = await request.json()
     expected = bootstrap._version(bootstrap.SRC_DIR)
-    if data.get("integration_version") != expected:
-        return web.json_response({"ok": False, "expected": expected,
-                                  "got": data.get("integration_version")})
+    got = data.get("integration_version")
+    store.write_state(integration_loaded_version=got)
+    if got != expected:
+        return web.json_response({"ok": False, "expected": expected, "got": got})
     store.write_state(core_restart_needed=False, core_restart_ack_at=store._now())
     return web.json_response({"ok": True, "version": expected})
 
@@ -304,7 +306,10 @@ async def main():
     # Einmal pro Start, damit das Token auch nach einem Update auffindbar bleibt
     LOG.info("API-Token für die Begleit-Integration: %s", api_token())
     # 2) Discovery melden, damit die Begleit-Integration automatisch auftaucht
-    LOG.info("Discovery: %s", await bootstrap.publish_discovery(PORT, token=api_token()))
+    try:
+        LOG.info("Discovery: %s", await bootstrap.publish_discovery(PORT, api_token=api_token()))
+    except Exception as err:  # noqa: BLE001 - UI/API bleiben wichtig, Discovery ist nur Komfort
+        LOG.exception("Discovery fehlgeschlagen (Helper laeuft trotzdem): %s", err)
     # 3) erst nach dem Hochfahren neu starten, sonst startet sich Core permanent selbst
     asyncio.create_task(
         bootstrap.restart_core_if_needed(boot, enabled=bool(opts.get("auto_restart_core", True)))
