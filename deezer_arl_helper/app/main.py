@@ -93,14 +93,18 @@ async def push_to_ma(arl: str, arl_hash: str) -> dict:
                 return {"ok": False, "reason": "keine Deezer-Instanz in MA gefunden"}
             if len(matches) > 1:
                 return {"ok": False, "reason": f"{len(matches)} Deezer-Instanzen, deezer_instance setzen",
-                        "instances": [m.get("id") or m.get("instance_id") for m in matches]}
-            instance_id = matches[0].get("id") or matches[0].get("instance_id")
+                        "instances": [m.get("instance_id") for m in matches]}
+            instance_id = matches[0].get("instance_id")
             outcome = await ma.push_arl(instance_id, arl)
             store.write_state(
                 last_push=store._now(),
                 last_pushed_hash=arl_hash,
                 ma_status=outcome.get("status"),
                 ma_instance=instance_id,
+                ma_push_weg=outcome.get("weg"),
+                ma_push_schritte=outcome.get("flow_schritte"),
+                ma_last_error_key=(outcome.get("last_error") or {}).get("translation_key")
+                if isinstance(outcome.get("last_error"), dict) else outcome.get("last_error"),
                 last_error=None if outcome.get("status") == "loaded" else str(outcome.get("last_error")),
             )
             return {"ok": outcome.get("status") == "loaded", "instance_id": instance_id, **outcome}
@@ -120,7 +124,7 @@ async def ma_test() -> dict:
     try:
         async with masset.MAClient(url, token) as ma:
             matches = await ma.find_deezer_instances(opts.get("deezer_instance") or None)
-            found = [{"instance_id": m.get("id") or m.get("instance_id"),
+            found = [{"instance_id": m.get("instance_id"),
                       "status": m.get("status"), "last_error": m.get("last_error")} for m in matches]
             store.write_state(ma_test_at=store._now(), ma_test_ok=True, last_error=None)
             if not matches:
@@ -130,7 +134,7 @@ async def ma_test() -> dict:
                         "reason": "MA erreichbar, aber keine Deezer-Instanz gefunden",
                         "provider": [m.get("domain") for m in await ma.providers()][:20]}
             first = matches[0]
-            store.write_state(ma_instance=first.get("id") or first.get("instance_id"),
+            store.write_state(ma_instance=first.get("instance_id"),
                               ma_status=first.get("status"))
             return {"ok": True, "ma_url": url, "transport": ma.mode, "instances": found}
     except Exception as exc:  # noqa: BLE001
@@ -139,8 +143,21 @@ async def ma_test() -> dict:
         return {"ok": False, "ma_url": url, "reason": str(exc)}
 
 
+def _flatten_error(err):
+    """MA meldet ProviderError als Objekt (translation_key/reason). Zu zwei Spalten geebnet."""
+    if isinstance(err, dict):
+        return (err.get("translation_key") or err.get("code") or err.get("message"),
+                err.get("reason") or err.get("message"))
+    return (str(err) if err else None, None)
+
+
 async def ma_arl_check() -> dict:
-    """ARL aus MA abrufen, bei Deezer prüfen und mit dem Profil-ARL vergleichen."""
+    """Deezer-Quelle in MA prüfen: Status und gemeldeter Fehler.
+
+    MA hält den Deezer-ARL in setup_data und liefert ihn über die API nicht zurück
+    (config/providers/get_value sucht in den values). Dann entfällt die eigene
+    Deezer-Probe - die Quelle ist aber trotzdem beurteilbar, weil MA seinen
+    Setup-Fehler in last_error ablegt (translation_key arl_rejected)."""
     opts = options()
     token = store.read_secrets().get("ma_token")
     url = str(opts.get("ma_url") or DEFAULT_MA_URL)
@@ -150,35 +167,46 @@ async def ma_arl_check() -> dict:
         async with masset.MAClient(url, token) as ma:
             matches = await ma.find_deezer_instances(opts.get("deezer_instance") or None)
             if not matches:
+                store.write_state(ma_status="not_found")
                 return {"ok": False, "ma_url": url, "reason": "keine Deezer-Instanz in MA gefunden"}
             if len(matches) > 1:
                 return {"ok": False, "ma_url": url,
                         "reason": f"{len(matches)} Deezer-Instanzen, deezer_instance setzen",
-                        "instances": [m.get("id") or m.get("instance_id") for m in matches]}
-            instance_id = matches[0].get("id") or matches[0].get("instance_id")
-            value = await ma.get_arl_value(instance_id)
-            if not value:
-                store.write_state(ma_arl_present=False, ma_arl_hash=None, ma_arl_valid=None,
-                                  ma_arl_code=None, ma_arl_checked_at=store._now(),
-                                  ma_arl_instance=instance_id, ma_arl_matches_profile=False)
-                return {"ok": False, "instance_id": instance_id,
-                        "reason": "MA hat keinen ARL hinterlegt (Feld arl_token ist leer)"}
-            ma_hash = hash_arl(value)
-            probe = await probe_arl(value)
-            profil_hash = store.read_state().get("arl_hash")
-            same = bool(profil_hash) and profil_hash == ma_hash
+                        "instances": [m.get("instance_id") for m in matches]}
+            entry = matches[0]
+            instance_id = entry.get("instance_id")
+            status = entry.get("status")
+            err_key, err_reason = _flatten_error(entry.get("last_error"))
+            probe = None
+            why = None
+            try:
+                value = await ma.get_arl_value(instance_id)
+            except masset.MAError as exc:
+                value, why = None, f"ARL nicht aus der API lesbar: {exc}"
+            if value == "this_value_is_encrypted":
+                value, why = None, "MA verschlüsselt den Wert über die API"
+            if value:
+                probe = await probe_arl(value)
             store.write_state(
-                ma_arl_present=True, ma_arl_hash=ma_hash, ma_arl_valid=probe["arl_valid"],
-                ma_arl_code=probe.get("arl_code"), ma_arl_checked_at=store._now(),
-                ma_arl_instance=instance_id, ma_arl_matches_profile=same,
+                ma_instance=instance_id, ma_status=status,
+                ma_last_error_key=err_key, ma_last_error_reason=err_reason,
+                ma_arl_readable=bool(value), ma_arl_note=why,
+                ma_arl_hash=(hash_arl(value) if value else None),
+                ma_arl_valid=(probe or {}).get("arl_valid"),
+                ma_arl_code=(probe or {}).get("arl_code") or err_key,
+                ma_arl_checked_at=store._now(),
+                last_error=None,
             )
-            return {"ok": True, "instance_id": instance_id, "ma_arl_hash": ma_hash,
-                    "arl_hash_profil": profil_hash, "identisch_mit_profil": same,
-                    "gueltig_bei_deezer": probe["arl_valid"], "code": probe.get("arl_code"),
-                    "http_status": probe.get("http_status")}
+            return {"ok": status == "loaded" and not err_key,
+                    "instance_id": instance_id, "status": status,
+                    "letzter_fehler": err_key, "fehlergrund": err_reason,
+                    "arl_aus_api_lesbar": bool(value), "hinweis": why,
+                    "arl_pruefung": ({"gueltig_bei_deezer": probe["arl_valid"],
+                                      "code": probe.get("arl_code"),
+                                      "http_status": probe.get("http_status")} if probe else None)}
     except Exception as exc:  # noqa: BLE001
-        LOG.exception("ARL-Abruf aus MA fehlgeschlagen")
-        store.write_state(last_error=f"ma_arl_check: {exc}")
+        LOG.exception("MA-Quellenprüfung fehlgeschlagen")
+        store.write_state(ma_status="error", last_error=f"ma_arl_check: {exc}")
         return {"ok": False, "ma_url": url, "reason": str(exc)}
 
 
@@ -374,7 +402,7 @@ th,td{{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #ddd}}.ok{{co
 </form>
 <form method=post onsubmit="return send(event,'api/ma_token')"><label>MA-Token <input name=ma_token></label><button>Speichern</button></form>
 <form method=post onsubmit="return send(event,'api/ma_test')"><button>MA-Verbindung prüfen</button></form>
-<form method=post onsubmit="return send(event,'api/ma_arl_check')"><button>ARL aus MA prüfen</button></form>
+<form method=post onsubmit="return send(event,'api/ma_arl_check')"><button>Deezer-Quelle in MA prüfen</button></form>
 <form onsubmit="return refresh(event)"><button>Status neu laden</button></form>
 <h2>Ergebnis</h2><pre id=out>Noch keine Aktion ausgeführt.</pre>
 <h2>Rohdaten</h2><table>{rows}</table>

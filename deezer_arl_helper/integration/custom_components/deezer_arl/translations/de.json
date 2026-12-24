@@ -45,8 +45,8 @@
       "ma_arl_invalid": {
         "name": "ARL in MA von Deezer abgelehnt"
       },
-      "ma_arl_stale": {
-        "name": "MA hat einen anderen ARL als das Profil"
+      "ma_source_problem": {
+        "name": "Deezer-Quelle in MA gestört"
       }
     },
     "sensor": {

@@ -111,9 +111,10 @@ def derive_flags(state: dict, warn_days: int) -> dict:
         "arl_expired_or_missing": state.get("arl_present") is False or state.get("arl_valid") is False,
         "arl_expires_soon": bool(expiring),
         "relogin_needed": state.get("profile_logged_in") is False,
-        # MA-seitiger ARL: vergleichen und getrennt bewerten, ohne je den Wert zu sehen
-        "ma_arl_stale": bool(state.get("ma_arl_hash")) and bool(state.get("arl_hash"))
-        and state.get("ma_arl_hash") != state.get("arl_hash"),
+        # MA meldet seine Quelle: Status != loaded oder last_error gesetzt
+        "ma_source_problem": bool(state.get("ma_last_error_key"))
+        or (state.get("ma_status") not in (None, "loaded")),
+        # nur True, wenn der MA-ARL aus der API lesbar war und Deezer ihn ablehnt
         "ma_arl_invalid": state.get("ma_arl_valid") is False,
         "push_pending": bool(state.get("arl_hash")) and state.get("arl_hash") != state.get("last_pushed_hash"),
         # steht nur auf True, wenn ein Integrations-Update ansteht und auto_restart_core=false ist

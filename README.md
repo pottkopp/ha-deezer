@@ -106,26 +106,39 @@ Build des Add-on-Images auf deiner HAOS-Instanz, Akamai-Verhalten von deiner Woh
 (im Testlabor trat die 428-Challenge auf, wurde aber vom Browser selbst gelöst),
 Langzeitleben von `refresh-token-Deezer` (löst die Frage, ab wann wieder ein Passwort nötig ist).
 
-## ARL aus MA lesen und prüfen
+## Deezer-Quelle in MA prüfen und erneuern
 
-Der Knopf **„ARL aus MA prüfen"** holt den bei Music Assistant hinterlegten ARL
-(`config/providers/get_value`, Schlüssel `arl_token`), prüft ihn **ohne Browser**
-gegen Deezer (`deezer_userAutolog`, bei kaputtem Token `arl_expired`) und vergleicht
-ihn mit dem ARL des Browserprofils. Endpunkt: `POST /api/ma_arl_check`.
+Der Knopf **„Deezer-Quelle in MA prüfen"** (`POST /api/ma_arl_check`) liest den
+Deezer-Eintrag aus `config/providers` und meldet `status` samt `last_error`
+(`translation_key`, Grund). Das ist das eigentliche Signal für den Fall, den diese
+Kombination verhindern soll: der ARL ist abgelaufen und die Quelle spielt still.
 
-Gespeichert wird ausschließlich der Fingerabdruck (SHA-256, gekürzt) samt Gültigkeit,
-Fehlercode, Instanz und Zeitstempel — der ARL-Wert selbst landet in keiner Datei,
-nicht in `state.json`, nicht in `secrets.json` und nicht in einer API-Antwort.
-Daraus entstehen zwei zusätzliche Sensoren:
+**Wichtig, weil es jede Doku anders darstellt:** Music Assistant hält den
+Deezer-ARL in `setup_data`, nicht in den Config-`values`
+(`DeezerProvider.handle_async_init` → `get_setup_value("arl_token")`).
+`setup_data` wird **nie über die API serialisiert** — `config/providers/get_value`
+findet den Schlüssel nicht. Ein Schreiben auf `values` (`config/providers/save`)
+überschreibt ihn ebenfalls nicht, weil `get_setup_value` zuerst `setup_data`
+ansieht. Der Helper geht deshalb den von MA dafür vorgesehenen Weg:
 
-| Sensor | Bedeutung |
+1. `config/providers/reconfigure` mit der Instanz-ID
+2. Formularschritt `user` mit dem neuen `arl_token` beantworten
+3. `progress`-Schritt abwarten (`config/flows/get`)
+4. Formularschritt `profile` (Family-Profil) bestätigen
+5. `finish` — MA schreibt `setup_data` und lädt die Quelle neu
+
+Nur wenn dieser Flow nicht existiert (ältere MA-Version), fällt der Helper auf
+`config/providers/save` zurück; welcher Weg genommen wurde, steht in
+`ma_push_weg` und `ma_push_schritte`.
+
+Eine eigene Validierung des in MA gespeicherten ARLs ist über die API nicht möglich.
+Falls eine MA-Version den Wert doch liefert, prüft der Helper ihn trotzdem gegen
+Deezer (`deezer_userAutolog`) — dann meldet es `ma_arl_invalid`.
+
+| Sensor | löst aus bei |
 | --- | --- |
-| `binary_sensor.deezer_arl_helper_arl_in_ma_von_deezer_abgelehnt` | Deezer nimmt den in MA gespeicherten ARL nicht mehr an — die Quelle spielt stumm, ohne dass HA es bisher wüsste |
-| `binary_sensor.deezer_arl_helper_ma_hat_einen_anderen_arl_als_das_profil` | Profil und MA haben unterschiedliche ARLs, eine Übernahme steht aus |
-
-Beachte den Umfang des MA-Tokens: `config/providers/get_value` braucht
-`CONFIG_PROVIDERS_READ`, das Schreiben in `push_arl` braucht `CONFIG_PROVIDERS_OWN`.
-Fehlt beides, meldet der Helper 403 mit Klartext.
+| `binary_sensor.deezer_arl_helper_deezer_quelle_in_ma_gestort` | MA-Status ≠ `loaded` **oder** `last_error` gesetzt (z. B. `arl_rejected`) |
+| `binary_sensor.deezer_arl_helper_arl_in_ma_von_deezer_abgelehnt` | nur wenn der MA-ARL aus der API lesbar war und Deezer ihn ablehnt |
 
 ## Sicherheit
 

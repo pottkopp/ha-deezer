@@ -45,8 +45,8 @@
       "ma_arl_invalid": {
         "name": "ARL stored in MA rejected by Deezer"
       },
-      "ma_arl_stale": {
-        "name": "MA holds a different ARL than the profile"
+      "ma_source_problem": {
+        "name": "Deezer source in Music Assistant is broken"
       }
     },
     "sensor": {

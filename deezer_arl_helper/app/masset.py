@@ -62,7 +62,7 @@ class MAClient:
                 f"wie {DEFAULT_MA_URL}."
             )
         try:
-            await self._http_call("config/providers/get", {})
+            await self._http_call("config/providers", {})
             self.mode = "http"
             LOG.info("MA erreichbar über POST %s/api", self.base_url)
             return
@@ -168,7 +168,7 @@ class MAClient:
             if auth_style == "auth-message":
                 await self._ws.send_str(json.dumps({"type": "auth", "token": self.token}))
             try:
-                await self._ws_call("config/providers/get", {})
+                await self._ws_call("config/providers", {})
                 return
             except MAError as exc:
                 errors.append(f"{url}: {exc}")
@@ -228,9 +228,12 @@ class MAClient:
         raise MAError("nicht mit Music Assistant verbunden")
 
     # --- Domäne ----------------------------------------------------------------
-    async def providers(self) -> list[dict]:
-        result = await self.command("config/providers/get")
-        if isinstance(result, dict):  # HTTP liefert das Ergebnis direkt, WS in "result"
+    async def providers(self, domain: str | None = None) -> list[dict]:
+        """Alle Provider-Konfigurationen. Das Listen-Kommando heißt 'config/providers';
+        'config/providers/get' dagegen verlangt instance_id und scheitert ohne."""
+        args = {"provider_domain": domain} if domain else {}
+        result = await self.command("config/providers", args)
+        if isinstance(result, dict):
             result = result.get("providers", result.get("result", []))
         return list(result or [])
 
@@ -240,7 +243,7 @@ class MAClient:
         all_providers = await self.providers()
         matches = [p for p in all_providers if p.get("domain") == "deezer"]
         if wanted:
-            matches = [p for p in matches if p.get("id") == wanted or p.get("instance_id") == wanted]
+            matches = [p for p in matches if p.get("instance_id") == wanted]
         return matches
 
     async def get_arl_value(self, instance_id: str, key: str = "arl_token") -> str | None:
@@ -252,15 +255,74 @@ class MAClient:
         return result if isinstance(result, str) and result else None
 
     async def push_arl(self, instance_id: str, arl: str) -> dict:
-        await self.command(
-            "config/providers/save",
-            {"provider_domain": "deezer", "instance_id": instance_id, "values": {"arl_token": arl}},
-        )
-        try:
-            await self.command("config/providers/reload", {"instance_id": instance_id})
-        except MAError as exc:
-            LOG.warning("reload nach save fehlgeschlagen (save lädt normalerweise selbst): %s", exc)
+        """Neuen ARL in MA hinterlegen.
+
+        MA liest den Deezer-ARL über get_setup_value(), zuerst also aus setup_data.
+        setup_data schreibt ausschließlich der (Re)configure-Flow - ein save auf die
+        values wird ignoriert, solange setup_data den Schlüssel enthält. Deshalb wird
+        der Flow durchlaufen (ARL ins Formular, Family-Profil bestätigen); der Weg über
+        config/providers/save bleibt Fallback für Installationen, deren ARL in den
+        values liegt (dorthin fällt get_setup_value zurück)."""
+        flow = await self._run_reconfigure(instance_id, arl)
+        if not flow.get("ok"):
+            LOG.warning("Reconfigure-Flow ohne Erfolg (%s) - Fallback auf values", flow.get("reason"))
+            try:
+                await self.command("config/providers/save", {
+                    "provider_domain": "deezer", "instance_id": instance_id,
+                    "values": {"arl_token": arl}})
+                await self.command("config/providers/reload", {"instance_id": instance_id})
+                flow["fallback"] = "save"
+                flow["weg"] = "save (Fallback)"
+            except MAError as exc:
+                flow["fallback_fehler"] = str(exc)
         await asyncio.sleep(3)
         fresh = await self.providers()
-        match = next((p for p in fresh if (p.get("id") or p.get("instance_id")) == instance_id), {})
-        return {"status": match.get("status"), "last_error": match.get("last_error")}
+        match = next((x for x in fresh if x.get("instance_id") == instance_id), {})
+        return {"status": match.get("status"), "last_error": match.get("last_error"),
+                "weg": flow.get("weg"), "flow_schritte": flow.get("schritte"),
+                "hinweis": flow.get("reason")}
+
+    async def _run_reconfigure(self, instance_id: str, arl: str) -> dict:
+        """Reconfigure-Flow starten und seine Schritte beantworten (höchstens 10)."""
+        try:
+            step = await self.command("config/providers/reconfigure", {"instance_id": instance_id})
+        except MAError as exc:
+            return {"ok": False, "reason": f"reconfigure nicht möglich: {exc}"}
+        schritte: list[str] = []
+        for _ in range(10):
+            if not isinstance(step, dict):
+                return {"ok": False, "reason": "unerwartete Flow-Antwort", "schritte": schritte}
+            flow_id = step.get("flow_id")
+            kind = str(step.get("type") or "").lower()
+            schritte.append(f"{kind}:{step.get('step_id')}")
+            if kind == "finish":
+                return {"ok": True, "weg": "reconfigure", "schritte": schritte}
+            if kind == "progress":
+                await asyncio.sleep(1)
+                step = await self.command("config/flows/get", {"flow_id": flow_id})
+                continue
+            if kind == "external":
+                return {"ok": False, "weg": "reconfigure", "schritte": schritte,
+                        "reason": "Der Flow erwartet einen Schritt im Browser (URL) - "
+                                  "das ist nicht automatisch beantwortbar."}
+            if kind != "form":
+                return {"ok": False, "weg": "reconfigure", "schritte": schritte,
+                        "reason": f"unbekannter Flow-Schritt {kind}"}
+            values = {}
+            for entry in step.get("entries") or []:
+                key = entry.get("key")
+                if not key:
+                    continue
+                if key in ("arl_token", "arl"):
+                    values[key] = arl
+                elif entry.get("options"):
+                    first = entry["options"][0]
+                    values[key] = first.get("value") if isinstance(first, dict) else first
+                elif entry.get("default_value") is not None:
+                    values[key] = entry["default_value"]
+            step = await self.command("config/flows/submit", {"flow_id": flow_id, "values": values})
+            if isinstance(step, dict) and step.get("errors"):
+                return {"ok": False, "weg": "reconfigure", "schritte": schritte,
+                        "reason": f"MA lehnte die Formularwerte ab: {step['errors']}"}
+        return {"ok": False, "weg": "reconfigure", "schritte": schritte,
+                "reason": "Flow auch nach 10 Schritten nicht fertig"}
