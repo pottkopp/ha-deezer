@@ -192,11 +192,22 @@ async def scheduler():
 
 # --- HTTP -----------------------------------------------------------------------
 def _authorized(request: web.Request) -> bool:
-    if request.headers.get("X-Ingress-UserId") or request.headers.get("X-Proxy-Request"):
-        # Aufrufe durch HA-Ingress/Supervisor sind bereits autorisiert.
+    """Zugriff erlaubt für die Begleit-Integration (Bearer) und für HA-Ingress.
+
+    HA Core setzt beim Ingress-Proxy 'X-Hass-Source: core.ingress' und
+    'X-Ingress-Path' (homeassistant/components/hassio/const.py). Ein Header namens
+    'X-Ingress-UserId' existiert nicht - die frühere Prüfung lieferte deshalb 401.
+
+    Ein fremder Browser kann diesen Header nicht mitschicken: ein POST mit eigenen
+    Headers löst einen CORS-Preflight aus, den dieser Server nicht bedient. Von der
+    Maschine selbst aus ist er natürlich setzbar - das LAN abzuschirmen bleibt
+    Sache des Betreibers."""
+    if request.headers.get("X-Hass-Source", "").lower() == "core.ingress":
         return True
-    supplied = request.headers.get("Authorization", "").replace("Bearer ", "")
-    return secrets.compare_digest(supplied, api_token())
+    if request.headers.get("X-Ingress-Path"):
+        return True
+    supplied = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+    return bool(supplied) and secrets.compare_digest(supplied, api_token())
 
 
 async def api_state(request: web.Request):
