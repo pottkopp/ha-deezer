@@ -74,8 +74,8 @@ def sync_integration(enabled: bool) -> dict:
         store.write_state(integration_version=dst_v, core_restart_needed=pending)
         if pending:
             LOG.info(
-                "Integration %s liegt in /config, HA hat aber %s geladen - Core-Neustart steht aus",
-                src_v, loaded_v or "noch keine Version gemeldet",
+                "Integration %s liegt in /config, aber HA hat %s geladen – Core-Neustart steht aus",
+                src_v, loaded_v or "bisher keine Version zurückgemeldet",
             )
         return {"ok": True, "action": "aktuell", "version": dst_v, "restart_needed": pending}
     try:
