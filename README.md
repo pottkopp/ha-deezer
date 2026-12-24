@@ -107,7 +107,8 @@ Langzeitleben von `refresh-token-Deezer` (loest die Frage, ab wann wieder ein Pa
 
 ## Sicherheit
 
-* `/data/profile` (135 MB) enthaelt den **live Abo-Login** -> in `backup_exclude` aufgenommen.
+* `/data/profile` (135 MB) enthaelt den **live Abo-Login** (ARL + refresh-token) -> das Add-on
+  setzt `backup: disable`, es steckt also in **keiner** HA-Sicherung.
 * Das Deezer-Passwort wird nur gespeichert, wenn in der UI ausdruecklich "speichern" gewaehlt wird
   (`/data/secrets.json`, Modus 0600).
 * Der ARL-Wert selbst wird nirgends geloggt, nur sein SHA-256-Fingerprint (12 Zeichen).

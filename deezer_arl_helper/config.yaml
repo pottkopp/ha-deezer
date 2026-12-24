@@ -34,11 +34,9 @@ map:
   - share:rw
   - config:rw
 
-# Persistente Daten (Browserprofil mit Live-Tokens, Secrets) leben in /data -
-# bewusst NICHT im Backup, sonst liegt der Abo-Login in jeder Sicherung.
-backup_exclude:
-  - profile/*
-  - secrets.json
+# Backups komplett aus: /data enthaelt den live Abo-Login (ARL + refresh-token).
+# Ein ausgeschlossener Ordner in einem Backup reicht hier nicht als Schutz.
+backup: disable
 
 options:
   ma_url: "http://localhost:8095"
