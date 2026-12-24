@@ -223,6 +223,7 @@ async def api_state(request: web.Request):
         "core_restart_needed": bool(state.get("core_restart_needed")),
         "integration_version": state.get("integration_version"),
         "integration_loaded_version": state.get("integration_loaded_version"),
+        "ma_token_present": bool(store.read_secrets().get("ma_token")),
         "state_age_s": state.get("state_age_s"),
         **flags,
     }
@@ -295,16 +296,16 @@ th,td{{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #ddd}}.ok{{co
 {'ARL gültig' if flags['arl_ok'] else 'ARL NICHT gültig (' + str(state.get('arl_code')) + ')'}</b>
  &middot; Resttage: <b>{state.get('days_left')}</b> &middot; Ablauf: {state.get('expires_iso')}
  &middot; Profil eingeloggt: {state.get('profile_logged_in')}</p>
-<form method=post onsubmit="return send(event,'/api/renew')">
+<form method=post onsubmit="return send(event,'api/renew')">
   <h2>Erneuern</h2>
   <label>E-Mail <input name=email value="{state.get('ma_instance') or ''}"></label>
   <label>Passwort <input name=password type=password placeholder='nur wenn Profil raus'></label>
   <label><input type=checkbox name=persist> Zugangsdaten im Add-on speichern</label>
   <button type=submit>Jetzt erneuern</button>
 </form>
-<form method=post onsubmit="return send(event,'/api/check')"><button>Jetzt prüfen</button></form>
-<form method=post onsubmit="return send(event,'/api/ma_token')"><label>MA-Token <input name=ma_token></label><button>Speichern</button></form>
-<form method=post onsubmit="return send(event,'/api/ma_test')"><button>MA-Verbindung prüfen</button></form>
+<form method=post onsubmit="return send(event,'api/check')"><button>Jetzt prüfen</button></form>
+<form method=post onsubmit="return send(event,'api/ma_token')"><label>MA-Token <input name=ma_token></label><button>Speichern</button></form>
+<form method=post onsubmit="return send(event,'api/ma_test')"><button>MA-Verbindung prüfen</button></form>
 <form onsubmit="return refresh(event)"><button>Status neu laden</button></form>
 <h2>Ergebnis</h2><pre id=out>Noch keine Aktion ausgeführt.</pre>
 <h2>Rohdaten</h2><table>{rows}</table>
@@ -337,7 +338,7 @@ async function send(e, url) {{
 async function refresh(e) {{
   e.preventDefault();
   try {{
-    const r = await fetch('/api/state');
+    const r = await fetch('api/state');
     show('/api/state → HTTP ' + r.status + '\\n' + JSON.stringify(await r.json(), null, 2));
   }} catch (err) {{ show('Fehler: ' + err); }}
   return false;
