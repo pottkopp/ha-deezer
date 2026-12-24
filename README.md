@@ -140,6 +140,24 @@ Deezer (`deezer_userAutolog`) — dann meldet es `ma_arl_invalid`.
 | `binary_sensor.deezer_arl_helper_deezer_quelle_in_ma_gestort` | MA-Status ≠ `loaded` **oder** `last_error` gesetzt (z. B. `arl_rejected`) |
 | `binary_sensor.deezer_arl_helper_arl_in_ma_von_deezer_abgelehnt` | nur wenn der MA-ARL aus der API lesbar war und Deezer ihn ablehnt |
 
+## Neuladen statt Core-Neustart
+
+Nach einem Add-on-Update liegen die Integrationsdateien frisch in `/config`, aber
+Home Assistant hat sie schon importiert. Ein einfacher Reload des Config-Eintrags
+würde den neuen Code **nicht** laden: `loader.py` prüft
+`f"{pkg_path}.{platform}" not in sys.modules` und bedient sich sonst am Cache.
+Deshalb entfernt die Begleit-Integration beim Pollen (alle 2 Minuten) ihre eigenen
+Module aus `sys.modules`, wirft den Integrations-Cache des Loaders raus und lädt den
+Config-Eintrag neu – **ohne Core-Neustart**. Das Add-on wartet bis zu fünf Minuten
+auf die Rückmeldung der Integration (`POST /api/restart_ack`) und fordert nur wenn
+die ausbleibt einen Core-Neustart an (Option `auto_restart_core`).
+
+Sofort statt bis zu zwei Minuten warten: Dienst `deezer_arl.reload_self` aufrufen,
+z. B. als Automation, wenn der Sensor „Integration neu laden nötig" auf `on` geht.
+
+Die Rohdaten in der Add-on-Oberfläche werden nach jeder Aktion automatisch aus
+`/api/state` neu gezeichnet (vorher blieb der Stand des Seitenaufrufs stehen).
+
 ## Sicherheit
 
 * `/data/profile` (135 MB) enthält den **live Abo-Login** (ARL + refresh-token) -> das Add-on

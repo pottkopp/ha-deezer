@@ -8,6 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from . import reload as selfreload
 from .const import CONF_TOKEN, CONF_URL, DOMAIN
 
 LOGGER = logging.getLogger(__name__)
@@ -37,6 +38,9 @@ class ArlCoordinator(DataUpdateCoordinator[dict]):
             raise UpdateFailed("Helper nicht erreichbar (läuft das Add-on?)") from err
         if not data.get("helper_alive"):
             raise UpdateFailed("Helper antwortet nicht")
+        # Neue Integrationsdateien landen erst nach einem Reload in sys.modules -
+        # der Coordinator erkennt die Version des Add-ons und lädt sich selbst neu.
+        await selfreload.maybe_self_reload(self.hass, self.config_entry, data.get("integration_version"))
         return data
 
     async def trigger(self, command: str) -> dict:

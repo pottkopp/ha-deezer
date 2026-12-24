@@ -18,7 +18,7 @@ DESCRIPTIONS: tuple[BinarySensorEntityDescription, ...] = (
     _flag("arl_expires_soon", "ARL läuft bald ab", device_class="problem"),
     _flag("relogin_needed", "Deezer-Login nötig", device_class="problem"),
     _flag("push_pending", "ARL wartet auf Übernahme in MA", device_class="problem"),
-    _flag("restart_pending", "HA-Neustart nötig", device_class="problem"),
+    _flag("restart_pending", "Integration neu laden nötig", device_class="problem"),
     _flag("ma_arl_invalid", "ARL in MA von Deezer abgelehnt", device_class="problem"),
     _flag("ma_source_problem", "Deezer-Quelle in MA gestört", device_class="problem"),
 )

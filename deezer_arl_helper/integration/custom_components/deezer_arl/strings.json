@@ -40,7 +40,7 @@
         "name": "ARL wartet auf Übernahme in MA"
       },
       "restart_pending": {
-        "name": "HA-Neustart nötig"
+        "name": "Integration neu laden nötig"
       },
       "ma_arl_invalid": {
         "name": "ARL in MA von Deezer abgelehnt"

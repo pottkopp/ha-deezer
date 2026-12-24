@@ -2,13 +2,16 @@
 
 Notwendig, weil der Supervisor keine Dateien ausserhalb von Git-Quellen kennt:
 das Add-on bringt die Integration im Image mit und spiegelt sie in die HA-Konfiguration
-(map: config:rw). Danach ist einmalig ein Core-Neustart nötig - das Add-on löst ihn
-selbst aus, aber nur wenn sich die Version wirklich geändert hat (kein Restart-Loop).
+(map: config:rw). Danach muss der Code neu importiert werden: die Begleit-Integration
+macht das selbst (Reload ohne Core-Neustart); das Add-on wartet darauf und fordert
+nur falls nötig einen Core-Neustart an - und nur bei echter Versionsänderung.
 """
+import asyncio
 import json
 import logging
 from datetime import datetime, timezone
 import os
+import time
 import shutil
 import socket
 from pathlib import Path
@@ -37,6 +40,8 @@ def _ha_config_dir() -> Path:
 DST_DIR = _ha_config_dir() / "custom_components/deezer_arl"
 # Neuere Supervisor heissen 'supervisor', 'hassio' ist der Altname - beide probieren.
 RESTART_COOLDOWN_S = 1800
+RELOAD_WAIT_S = 300   # Zeit für den Selbst-Reload der Integration (ohne Core-Neustart)
+RELOAD_POLL_S = 5
 SUPERVISOR_BASES = [b for b in (os.environ.get("SUPERVISOR_API"), "http://supervisor", "http://hassio") if b]
 
 
@@ -143,9 +148,29 @@ async def publish_discovery(port: int, api_token: str = "", service: str = "deez
     return {"ok": False, "reason": last}
 
 
-async def restart_core_if_needed(result: dict, enabled: bool = True) -> bool:
-    """Core-Neustart nur nach echtem Update - damit es keine Endlosschleife gibt."""
+async def wait_for_integration_reload(wanted: str | None) -> bool:
+    """Die Begleit-Integration bemerkt eine neue installierte Version und lädt ihren
+    Config-Eintrag selbst neu (ohne Core-Neustart); danach meldet sie ihre laufende
+    Version über POST /api/restart_ack. Auf diese Rückmeldung wird gewartet."""
+    if not wanted:
+        return False
+    deadline = time.monotonic() + RELOAD_WAIT_S
+    while time.monotonic() < deadline:
+        state = store.read_state()
+        if state.get("integration_loaded_version") == wanted:
+            store.write_state(core_restart_needed=False)
+            LOG.info("Integration %s hat sich selbst neu geladen - Core-Neustart nicht nötig", wanted)
+            return True
+        await asyncio.sleep(RELOAD_POLL_S)
+    LOG.info("Keine Rückmeldung der Integration innerhalb %.0f s", RELOAD_WAIT_S)
+    return False
+
+
+async def reload_or_restart_if_needed(result: dict, enabled: bool = True) -> bool:
+    """Erst sanft neu laden (Integration), Core-Neustart nur als letzter Ausweg."""
     if not result.get("restart_needed"):
+        return False
+    if await wait_for_integration_reload(result.get("version")):
         return False
     if not enabled:
         LOG.info("auto_restart_core=false: Neustart nicht angefordert - restart_pending bleibt als Flag sichtbar")

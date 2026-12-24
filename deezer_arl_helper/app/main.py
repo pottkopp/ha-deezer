@@ -289,33 +289,7 @@ def _authorized(request: web.Request) -> bool:
 async def api_state(request: web.Request):
     if not _authorized(request):
         return web.json_response({"error": "unauthorized"}, status=401)
-    state = store.read_state()
-    flags = store.derive_flags(state, int(options().get("warn_days", 21)))
-    payload = {
-        "helper_alive": True,
-        "server_time": int(time.time()),
-        "mode": str(options().get("renew_mode", "manual")),
-        "arl_present": state["arl_present"],
-        "arl_hash": state["arl_hash"],
-        "arl_valid": state["arl_valid"],
-        "arl_code": state["arl_code"],
-        "expires_iso": state["expires_iso"],
-        "days_left": state["days_left"],
-        "profile_logged_in": state["profile_logged_in"],
-        "ma_status": state["ma_status"],
-        "ma_instance": state["ma_instance"],
-        "last_check": state["last_check"],
-        "last_renew": state["last_renew"],
-        "last_push": state["last_push"],
-        "last_error": state["last_error"],
-        "core_restart_needed": bool(state.get("core_restart_needed")),
-        "integration_version": state.get("integration_version"),
-        "integration_loaded_version": state.get("integration_loaded_version"),
-        "ma_token_present": bool(store.read_secrets().get("ma_token")),
-        "state_age_s": state.get("state_age_s"),
-        **flags,
-    }
-    return web.json_response(payload)
+    return web.json_response(state_payload())
 
 
 async def api_check(request: web.Request):
@@ -373,14 +347,55 @@ async def api_restart_ack(request: web.Request):
     return web.json_response({"ok": True, "version": expected})
 
 
+def state_payload() -> dict:
+    """Eine Quelle für UI-Tabelle und /api/state - sonst zeigen Seite und JSON Verschiedenes."""
+    state = store.read_state()
+    flags = store.derive_flags(state, int(options().get("warn_days", 21)))
+    return {
+        "helper_alive": True,
+        "server_time": int(time.time()),
+        "mode": str(options().get("renew_mode", "manual")),
+        "arl_present": state["arl_present"],
+        "arl_hash": state["arl_hash"],
+        "arl_valid": state["arl_valid"],
+        "arl_code": state["arl_code"],
+        "expires_iso": state["expires_iso"],
+        "days_left": state["days_left"],
+        "profile_logged_in": state["profile_logged_in"],
+        "ma_status": state["ma_status"],
+        "ma_instance": state["ma_instance"],
+        "ma_test_ok": state.get("ma_test_ok"),
+        "ma_test_at": state.get("ma_test_at"),
+        "ma_last_error_key": state.get("ma_last_error_key"),
+        "ma_last_error_reason": state.get("ma_last_error_reason"),
+        "ma_arl_readable": state.get("ma_arl_readable"),
+        "ma_arl_note": state.get("ma_arl_note"),
+        "ma_arl_checked_at": state.get("ma_arl_checked_at"),
+        "ma_push_weg": state.get("ma_push_weg"),
+        "last_check": state["last_check"],
+        "last_renew": state["last_renew"],
+        "last_push": state["last_push"],
+        "last_error": state["last_error"],
+        "core_restart_needed": bool(state.get("core_restart_needed")),
+        "integration_version": state.get("integration_version"),
+        "integration_loaded_version": state.get("integration_loaded_version"),
+        "ma_token_present": bool(store.read_secrets().get("ma_token")),
+        "state_age_s": state.get("state_age_s"),
+        **flags,
+    }
+
+
 async def ui(request: web.Request):
     state = store.read_state()
     flags = store.derive_flags(state, int(options().get("warn_days", 21)))
-    rows = "".join(
-        f"<tr><th>{k}</th><td>{v}</td></tr>"
-        for k, v in state.items()
-        if k not in ("arl_value_cached",)
-    )
+    payload = state_payload()
+
+    def cell(value):
+        if isinstance(value, (list, dict)):
+            return json.dumps(value, ensure_ascii=False)
+        return "" if value is None else str(value)
+
+    rows = "".join(f"<tr><th>{k}</th><td>{cell(v)}</td></tr>" for k, v in payload.items())
     html = f"""<!doctype html><meta charset=utf-8><title>Deezer ARL Helper</title>
 <style>body{{font:15px system-ui;margin:2rem;max-width:52rem}}table{{border-collapse:collapse}}
 th,td{{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #ddd}}.ok{{color:#179c48}}.bad{{color:#d1242f}}
@@ -405,7 +420,8 @@ th,td{{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #ddd}}.ok{{co
 <form method=post onsubmit="return send(event,'api/ma_arl_check')"><button>Deezer-Quelle in MA prüfen</button></form>
 <form onsubmit="return refresh(event)"><button>Status neu laden</button></form>
 <h2>Ergebnis</h2><pre id=out>Noch keine Aktion ausgeführt.</pre>
-<h2>Rohdaten</h2><table>{rows}</table>
+<h2>Rohdaten <small>(nach jeder Aktion automatisch neu geladen)</small></h2>
+<table><tbody id="raw">{rows}</tbody></table>
 <script>
 // Kein alert(): Home Assistant bettet die Seite in ein Iframe, und dort werden
 // Dialoge unterdrueckt - der Klick wirkte dann wie wirkungslos.
@@ -429,17 +445,41 @@ async function send(e, url) {{
     show('Fehler bei ' + url + ': ' + err);
   }} finally {{
     if (btn) {{ btn.disabled = false; btn.textContent = btn.dataset.label; }}
+    await renderRaw();
   }}
   return false;
+}}
+// Die Rohdaten kamen bisher nur aus dem Seitenaufruf und blieben nach einem Klick
+// stehen. Nach jeder Aktion werden sie aus /api/state neu gezeichnet.
+function drawRaw(data) {{
+  const body = document.getElementById('raw');
+  if (!body) return;
+  body.textContent = '';
+  for (const [k, v] of Object.entries(data)) {{
+    const tr = document.createElement('tr');
+    const th = document.createElement('th'); th.textContent = k;
+    const td = document.createElement('td');
+    td.textContent = (v !== null && typeof v === 'object') ? JSON.stringify(v) : (v === null ? '' : String(v));
+    tr.append(th, td); body.append(tr);
+  }}
+}}
+async function renderRaw() {{
+  try {{
+    const r = await fetch('api/state');
+    if (r.ok) drawRaw(await r.json());
+  }} catch (err) {{ /* ohne /api/state bleibt至少 die serverseitige Tabelle stehen */ }}
 }}
 async function refresh(e) {{
   e.preventDefault();
   try {{
     const r = await fetch('api/state');
-    show('/api/state → HTTP ' + r.status + '\\n' + JSON.stringify(await r.json(), null, 2));
+    const data = await r.json();
+    show('/api/state → HTTP ' + r.status + '\\n' + JSON.stringify(data, null, 2));
+    drawRaw(data);
   }} catch (err) {{ show('Fehler: ' + err); }}
   return false;
 }}
+renderRaw();
 </script>"""
     return web.Response(text=html, content_type="text/html")
 
@@ -472,9 +512,9 @@ async def main():
         LOG.info("Discovery: %s", await bootstrap.publish_discovery(PORT, api_token=api_token()))
     except Exception as err:  # noqa: BLE001 - UI/API bleiben wichtig, Discovery ist nur Komfort
         LOG.exception("Discovery fehlgeschlagen (Helper laeuft trotzdem): %s", err)
-    # 3) erst nach dem Hochfahren neu starten, sonst startet sich Core permanent selbst
+    # 3) erst nach dem Hochfahren neu laden/neustarten, sonst droht eine Endlosschleife
     asyncio.create_task(
-        bootstrap.restart_core_if_needed(boot, enabled=bool(opts.get("auto_restart_core", True)))
+        bootstrap.reload_or_restart_if_needed(boot, enabled=bool(opts.get("auto_restart_core", True)))
     )
     asyncio.create_task(scheduler())
     while True:

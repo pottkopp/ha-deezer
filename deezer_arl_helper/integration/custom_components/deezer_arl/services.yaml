@@ -1,0 +1,3 @@
+reload_self:
+  name: "Integration neu laden"
+  description: "Lädt diese Integration ohne Neustart von Home Assistant neu, nachdem das Add-on eigene Dateien aktualisiert hat."
