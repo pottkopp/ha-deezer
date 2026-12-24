@@ -10,7 +10,8 @@ arch:
   - amd64
   - aarch64
 startup: system
-advanced: true
+# S6-Overlay aus den HA-Base-Images braucht init: false, sonst startet der Dienst nicht.
+init: false
 
 # Der Helper erreicht das MA-Add-on (host_network) und HA Core auf der localhost-Schnittstelle.
 host_network: true
@@ -34,9 +35,14 @@ map:
   - share:rw
   - config:rw
 
-# Backups komplett aus: /data enthaelt den live Abo-Login (ARL + refresh-token).
-# Ein ausgeschlossener Ordner in einem Backup reicht hier nicht als Schutz.
-backup: disable
+# Erlaubte Werte sind nur hot|cold - ein ungueltiger Wert laesst den Supervisor das
+# Add-on kommentarlos ueberspringen. /data enthaelt den live Abo-Login (ARL,
+# refresh-token), der darf in keiner Sicherung landen.
+backup: cold
+backup_exclude:
+  - profile/*
+  - secrets.json
+  - api_token
 
 options:
   ma_url: "http://localhost:8095"

@@ -18,9 +18,23 @@ import store
 LOG = logging.getLogger("bootstrap")
 
 SRC_DIR = Path(os.environ.get("INTEGRATION_SRC", "/opt/helper/integration/custom_components/deezer_arl"))
-# ueber HA_CONFIG_DIR testbar; im Add-on ist das /config
-DST_DIR = Path(os.environ.get("HA_CONFIG_DIR", "/config")) / "custom_components/deezer_arl"
-SUPERVISOR = os.environ.get("SUPERVISOR_API", "http://hassio")
+
+
+def _ha_config_dir() -> Path:
+    """Der Supervisor mountet die HA-Konfiguration je nach Manifest-Typ unter
+    /config (alter 'config'-Typ) oder /homeassistant ('homeassistant_config').
+    Erkannt wird der Mount ueber configuration.yaml - damit funktioniert beides."""
+    if os.environ.get("HA_CONFIG_DIR"):
+        return Path(os.environ["HA_CONFIG_DIR"])
+    for candidate in ("/config", "/homeassistant"):
+        if (Path(candidate) / "configuration.yaml").exists():
+            return Path(candidate)
+    return Path("/config")
+
+
+DST_DIR = _ha_config_dir() / "custom_components/deezer_arl"
+# Neuere Supervisor heissen 'supervisor', 'hassio' ist der Altname - beide probieren.
+SUPERVISOR_BASES = [b for b in (os.environ.get("SUPERVISOR_API"), "http://supervisor", "http://hassio") if b]
 
 
 def _version(path: Path) -> str | None:
@@ -58,16 +72,21 @@ async def restart_core_if_needed(result: dict) -> bool:
     if not token:
         LOG.warning("SUPERVISOR_TOKEN fehlt: Core-Neustart bitte manuell ausloesen")
         return False
-    try:
-        async with aiohttp.ClientSession() as http:
-            async with http.post(
-                f"{SUPERVISOR}/core/restart",
-                headers={"Authorization": f"Bearer {token}"},
-            ) as resp:
-                body = await resp.text()
-        LOG.info("Core-Neustart angefordert: HTTP %s %s", resp.status, body[:120])
-        store.write_state(core_restart_needed=False, core_restart_requested=store._now())
-        return True
-    except (aiohttp.ClientError, OSError) as exc:
-        LOG.warning("Core-Neustart nicht moeglich: %s", exc)
+    last = "kein Supervisor-Endpunkt erreichbar"
+    for base in SUPERVISOR_BASES:
+        try:
+            async with aiohttp.ClientSession() as http:
+                async with http.post(
+                    f"{base}/core/restart",
+                    headers={"Authorization": f"Bearer {token}"},
+                ) as resp:
+                    body = await resp.text()
+            if resp.status < 300:
+                LOG.info("Core-Neustart angefordert ueber %s: HTTP %s", base, resp.status)
+                store.write_state(core_restart_needed=False, core_restart_requested=store._now())
+                return True
+            last = f"{base}: HTTP {resp.status} {body[:120]}"
+        except (aiohttp.ClientError, OSError) as exc:
+            last = f"{base}: {exc}"
+    LOG.warning("Core-Neustart nicht moeglich (%s) - HA Core bitte manuell neu starten", last)
         return False
