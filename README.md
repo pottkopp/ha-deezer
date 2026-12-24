@@ -76,15 +76,15 @@ deezer_arl_helper/
 - alias: "Deezer ARL: Quelle stirbt"
   trigger:
     - platform: state
-      entity_id: binary_sensor.deezer_arl_helper_arl_ok
+      entity_id: binary_sensor.deezer_arl_helper_arl_gultig
       to: "off"
   action:
     - service: notify.mobile_app_handy
       data:
         title: "Music Assistant: Deezer defekt"
         message: >-
-          Code: {{ state_attr('binary_sensor.deezer_arl_helper_arl_ok','arl_code') }}
-          / MA-Status: {{ state_attr('binary_sensor.deezer_arl_helper_arl_ok','ma_status') }}
+          Code: {{ state_attr('binary_sensor.deezer_arl_helper_arl_gultig','arl_code') }}
+          / MA-Status: {{ state_attr('binary_sensor.deezer_arl_helper_arl_gultig','ma_status') }}
 - alias: "Deezer ARL: Vorwarnung"
   trigger:
     - platform: numeric_state
