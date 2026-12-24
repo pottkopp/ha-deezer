@@ -288,7 +288,8 @@ async def ui(request: web.Request):
     )
     html = f"""<!doctype html><meta charset=utf-8><title>Deezer ARL Helper</title>
 <style>body{{font:15px system-ui;margin:2rem;max-width:52rem}}table{{border-collapse:collapse}}
-th,td{{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #ddd}}.ok{{color:#179c48}}.bad{{color:#d1242f}}</style>
+th,td{{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #ddd}}.ok{{color:#179c48}}.bad{{color:#d1242f}}
+#out{{white-space:pre-wrap;background:#f6f8fa;border:1px solid #ddd;padding:.6rem;font:13px ui-monospace,SFMono-Regular,Menlo,monospace;max-height:26rem;overflow:auto}}button{{padding:.35rem .8rem}}button[disabled]{{opacity:.6}}</style>
 <h1>Deezer ARL Helper</h1>
 <p>Status: <b class="{'ok' if flags['arl_ok'] else 'bad'}">
 {'ARL gültig' if flags['arl_ok'] else 'ARL NICHT gültig (' + str(state.get('arl_code')) + ')'}</b>
@@ -304,13 +305,43 @@ th,td{{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #ddd}}.ok{{co
 <form method=post onsubmit="return send(event,'/api/check')"><button>Jetzt prüfen</button></form>
 <form method=post onsubmit="return send(event,'/api/ma_token')"><label>MA-Token <input name=ma_token></label><button>Speichern</button></form>
 <form method=post onsubmit="return send(event,'/api/ma_test')"><button>MA-Verbindung prüfen</button></form>
+<form onsubmit="return refresh(event)"><button>Status neu laden</button></form>
+<h2>Ergebnis</h2><pre id=out>Noch keine Aktion ausgeführt.</pre>
 <h2>Rohdaten</h2><table>{rows}</table>
 <script>
-async function send(e,url){{e.preventDefault();const f=new FormData(e.target);
-const body={{}};for(const [k,v] of f)body[k]=(v===undefined||v==='on')?true:v;
-if(e.target.querySelector('[type=checkbox]'))body.persist=!!e.target.querySelector('[type=checkbox]').checked;
-const r=await fetch(url,{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify(body)}});
-alert(JSON.stringify(await r.json(),null,1));location.reload();return false;}}
+// Kein alert(): Home Assistant bettet die Seite in ein Iframe, und dort werden
+// Dialoge unterdrueckt - der Klick wirkte dann wie wirkungslos.
+function show(text) {{ const out = document.getElementById('out'); if (out) out.textContent = text; }}
+async function send(e, url) {{
+  e.preventDefault();
+  const btn = e.target.querySelector('button');
+  if (btn) {{ btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = 'läuft…'; }}
+  show('Anfrage an ' + url + ' läuft…');
+  try {{
+    const f = new FormData(e.target), body = {{}};
+    for (const [k, v] of f) body[k] = (v === undefined || v === 'on') ? true : v;
+    const cb = e.target.querySelector('[type=checkbox]');
+    if (cb) body.persist = cb.checked;
+    const r = await fetch(url, {{ method: 'POST', headers: {{ 'content-type': 'application/json' }},
+                                   body: JSON.stringify(body) }});
+    const data = await r.json();
+    if (r.status === 401) show(url + ': 401 – diese Seite braucht die Ingress-Sitzung von Home Assistant.');
+    else show(url + ' → HTTP ' + r.status + '\\n' + JSON.stringify(data, null, 2));
+  }} catch (err) {{
+    show('Fehler bei ' + url + ': ' + err);
+  }} finally {{
+    if (btn) {{ btn.disabled = false; btn.textContent = btn.dataset.label; }}
+  }}
+  return false;
+}}
+async function refresh(e) {{
+  e.preventDefault();
+  try {{
+    const r = await fetch('/api/state');
+    show('/api/state → HTTP ' + r.status + '\\n' + JSON.stringify(await r.json(), null, 2));
+  }} catch (err) {{ show('Fehler: ' + err); }}
+  return false;
+}}
 </script>"""
     return web.Response(text=html, content_type="text/html")
 
